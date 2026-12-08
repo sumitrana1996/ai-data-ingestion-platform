@@ -1,8 +1,0 @@
-{
-  "/_global-error/page": "/_global-error",
-  "/_not-found/page": "/_not-found",
-  "/api/proxy/[...path]/route": "/api/proxy/[...path]",
-  "/page": "/",
-  "/sign-in/[[...sign-in]]/page": "/sign-in/[[...sign-in]]",
-  "/sign-up/[[...sign-up]]/page": "/sign-up/[[...sign-up]]"
-}
