@@ -58,6 +58,27 @@ jobs:
         run: pnpm --filter @ingest/api test:coverage
       - run: pnpm --filter @ingest/api build
 
+  web:
+    name: Dashboard (types, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @ingest/web typecheck
+      - run: pnpm --filter @ingest/web test
+      - name: Build
+        run: pnpm --filter @ingest/web build
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+          CLERK_SECRET_KEY: sk_test_placeholder
+
   worker:
     name: Worker (lint, types, tests)
     runs-on: ubuntu-latest
