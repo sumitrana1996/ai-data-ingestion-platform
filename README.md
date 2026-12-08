@@ -101,3 +101,7 @@ Errors always look like `{"error": {"code": "job_already_active", "message": "..
 4. `GET /v1/documents` lists indexed documents; `DELETE /v1/documents/:id` removes an uploaded document. `GET /v1/usage` reports usage counts.
 
 Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for production) or `openai` with `OPENAI_API_KEY`. The API and worker must use the same `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS`.
+
+## Dashboard
+
+`apps/web` is a Next.js app (Clerk sign-in, organization switcher) for creating projects, uploading files, watching syncs, searching and managing API keys. It calls the API through a server-side proxy at `/api/proxy`, so the API needs no CORS setup. Run it with `pnpm --filter @ingest/web dev` (port 3001) after copying `apps/web/.env.example` to `apps/web/.env.local`, or with `docker compose up` (the `web` service; set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `.env`). Users must belong to a Clerk organization.
