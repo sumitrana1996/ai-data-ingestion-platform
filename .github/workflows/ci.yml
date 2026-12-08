@@ -42,7 +42,10 @@ jobs:
         run: npx prisma validate
       - run: pnpm --filter @ingest/api lint
       - run: pnpm --filter @ingest/api typecheck
-      - run: pnpm --filter @ingest/api test
+      - name: Unit tests
+        run: pnpm --filter @ingest/api test:unit
+      - name: Integration tests with coverage
+        run: pnpm --filter @ingest/api test:coverage
       - run: pnpm --filter @ingest/api build
 
   worker:
@@ -74,7 +77,10 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run pytest -q
+      - name: Unit tests
+        run: uv run pytest -q tests/unit
+      - name: All tests with coverage
+        run: uv run pytest -q --cov=ingest_worker --cov-report=term-missing
 
   docker:
     name: Docker images build

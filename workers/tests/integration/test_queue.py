@@ -15,7 +15,7 @@ from ingest_worker.processing import Counters, StageReporter
 from ingest_worker.queue import ClaimedJob, JobQueue, enqueue_due_schedules
 from ingest_worker.runner import Worker
 
-from .conftest import Factory
+from ..conftest import Factory
 
 
 class Scripted:

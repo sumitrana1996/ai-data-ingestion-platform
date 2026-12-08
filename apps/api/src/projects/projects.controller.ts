@@ -9,6 +9,7 @@ import { parse } from '../common/validation.js';
 import { Prisma, type Project } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from './project-access.service.js';
+import { slugify } from './slugify.js';
 
 const createBody = z.object({
   name: z.string().trim().min(1).max(100),
@@ -72,14 +73,4 @@ export class ProjectsController {
   async get(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string) {
     return toProjectJson(await this.access.get(principal, parse(uuid, projectId)));
   }
-}
-
-function slugify(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  return slug || 'project';
 }

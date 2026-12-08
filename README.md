@@ -53,14 +53,24 @@ uv run ingest-worker
 
 ## Tests
 
-Both test suites run against a real Postgres with pgvector, the same one Docker Compose starts. They create their own throwaway databases.
+Each part has two suites:
+
+- **Unit tests** need nothing running and finish in about a second. They cover auth and scopes, API keys, encryption, config, validation, error handling, tenant access rules, job enqueueing and the worker's handling of every job outcome, using mocks or fakes for the database.
+- **Integration tests** run against a real Postgres with pgvector (the one Docker Compose starts) and create their own throwaway databases. They cover the HTTP API end to end, tenant isolation, concurrent syncs, and the job queue's locking, leases, retries and scheduling.
 
 ```bash
-pnpm --filter @ingest/api test     # API integration tests, including tenant isolation
-cd workers && uv run pytest        # job queue, leases, retries, scheduling
+pnpm --filter @ingest/api test:unit          # API unit tests
+pnpm --filter @ingest/api test               # API unit + integration
+pnpm --filter @ingest/api test:coverage      # with coverage report
+
+cd workers
+uv run pytest tests/unit                     # worker unit tests
+uv run pytest --cov=ingest_worker            # worker unit + integration, with coverage
 ```
 
-CI runs lint, type checks, both test suites and both Docker builds on every pull request.
+Unit tests live next to the code (`apps/api/src/**/*.spec.ts`) or in `workers/tests/unit`. Integration tests live in `apps/api/test` and `workers/tests/integration`.
+
+CI runs lint, type checks, both suites with coverage, and both Docker builds on every pull request.
 
 ## Database changes
 
