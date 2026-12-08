@@ -8,8 +8,9 @@ chunk ID) behind this same interface.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Protocol
+from typing import Any, Protocol
 
+from .errors import ConfigError
 from .queue import ClaimedJob
 
 Counters = dict[str, int]
@@ -45,3 +46,29 @@ ProcessorFactory = Callable[[ClaimedJob], Processor]
 
 def default_processor_factory(job: ClaimedJob) -> Processor:
     return PlaceholderProcessor()
+
+
+def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
+    """Chooses the processor for a job's source type. Uploads are stored in S3 by the API, so both
+    source types are handled by the S3 processor."""
+    from .embeddings import Embedder, FakeEmbedder, OpenAIEmbedder
+    from .s3_processor import S3Processor
+
+    embedder: Embedder
+    if settings.embeddings_provider == "fake":
+        embedder = FakeEmbedder(settings.embedding_dimensions)
+    else:
+        embedder = OpenAIEmbedder(settings.openai_api_key, settings.embedding_model, settings.embedding_dimensions)
+    s3 = S3Processor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        max_file_bytes=settings.max_file_mb * 1024 * 1024,
+    )
+
+    def factory(job: ClaimedJob) -> Processor:
+        if job.source_type in ("S3", "UPLOAD"):
+            return s3
+        raise ConfigError(f"Unsupported source type {job.source_type}", code="unsupported_source_type")
+
+    return factory

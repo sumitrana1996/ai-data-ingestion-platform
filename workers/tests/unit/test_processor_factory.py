@@ -1,0 +1,45 @@
+from typing import Any
+
+import pytest
+
+from ingest_worker.config import Settings
+from ingest_worker.embeddings import FakeEmbedder
+from ingest_worker.errors import ConfigError
+from ingest_worker.processing import build_processor_factory
+from ingest_worker.s3_processor import S3Processor
+
+from .test_runner import make_job
+
+
+def settings(**env: str) -> Settings:
+    return Settings(DATABASE_URL="postgresql://unused", **env)  # type: ignore[call-arg]
+
+
+def test_s3_and_upload_sources_use_the_s3_processor_with_the_chosen_embedder() -> None:
+    factory = build_processor_factory(settings(EMBEDDINGS_PROVIDER="fake", EMBEDDING_DIMENSIONS="32"), object())
+    for source_type in ("S3", "UPLOAD"):
+        job = make_job()
+        job = type(job)(**{**job.__dict__, "source_type": source_type})
+        processor: Any = factory(job)
+        assert isinstance(processor, S3Processor) and isinstance(processor.embedder, FakeEmbedder)
+        assert processor.embedder.dimensions == 32
+
+
+def test_unknown_source_types_are_a_config_error() -> None:
+    factory = build_processor_factory(settings(EMBEDDINGS_PROVIDER="fake"), object())
+    job = make_job()
+    with pytest.raises(ConfigError):
+        factory(type(job)(**{**job.__dict__, "source_type": "POSTGRES"}))
+
+
+def test_openai_provider_requires_a_key() -> None:
+    with pytest.raises(ConfigError):
+        build_processor_factory(settings(EMBEDDINGS_PROVIDER="openai"), object())
+    build_processor_factory(settings(EMBEDDINGS_PROVIDER="openai", OPENAI_API_KEY="sk-x"), object())
+
+
+def test_file_size_limit_comes_from_settings() -> None:
+    processor: Any = build_processor_factory(settings(EMBEDDINGS_PROVIDER="fake", MAX_FILE_MB="5"), object())(
+        make_job()
+    )
+    assert processor.max_file_bytes == 5 * 1024 * 1024

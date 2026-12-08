@@ -101,4 +101,7 @@ def db(database_url: str) -> Iterator[Factory]:
     with psycopg.connect(database_url, autocommit=True) as conn:
         # Each test starts with an empty queue so claims are predictable.
         conn.execute("DELETE FROM ingestion_jobs")
+        conn.execute("DELETE FROM usage_records")
+        conn.execute("DELETE FROM source_sync_states")
+        conn.execute("DELETE FROM documents")  # cascades to versions, chunks and embeddings
         yield Factory(conn)

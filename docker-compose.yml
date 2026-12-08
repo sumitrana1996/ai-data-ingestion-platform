@@ -11,6 +11,10 @@ x-app-env: &app-env
   S3_BUCKET: ${S3_BUCKET:-ingest-artifacts}
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
   S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
+  EMBEDDINGS_PROVIDER: ${EMBEDDINGS_PROVIDER:-fake}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+  EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1536}
 
 services:
   postgres:

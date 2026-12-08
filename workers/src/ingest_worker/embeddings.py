@@ -9,6 +9,8 @@ import struct
 from collections.abc import Sequence
 from typing import Protocol
 
+import httpx
+
 from .errors import AuthError, ConfigError, TransientError
 
 
@@ -61,3 +63,46 @@ def classify_http_error(status: int, retry_after: float | None = None) -> Except
     if status >= 500 or status == 408:
         return TransientError(f"Embedding provider error ({status})", code="embedding_unavailable")
     return ConfigError(f"Embedding provider rejected the request ({status})", code="embedding_bad_request")
+
+
+class OpenAIEmbedder:
+    """OpenAI embeddings API (or any server that speaks the same protocol)."""
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "text-embedding-3-small",
+        dimensions: int = 1536,
+        base_url: str = "https://api.openai.com/v1",
+        client: httpx.Client | None = None,
+    ) -> None:
+        if not api_key:
+            raise ConfigError("OPENAI_API_KEY is not set", code="embedding_key_missing")
+        self.model_id = f"openai/{model}"
+        self.dimensions = dimensions
+        self._model = model
+        self._url = f"{base_url.rstrip('/')}/embeddings"
+        self._client = client or httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0))
+        self._headers = {"Authorization": f"Bearer {api_key}"}
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        try:
+            response = self._client.post(
+                self._url,
+                headers=self._headers,
+                json={"model": self._model, "input": list(texts), "dimensions": self.dimensions},
+            )
+        except httpx.TransportError as err:
+            raise TransientError(
+                f"Could not reach the embedding provider ({type(err).__name__})", code="embedding_unreachable"
+            ) from err
+        if response.status_code != 200:
+            retry_after = response.headers.get("retry-after")
+            raise classify_http_error(response.status_code, float(retry_after) if retry_after else None)
+        data = sorted(response.json()["data"], key=lambda item: item["index"])
+        vectors = [item["embedding"] for item in data]
+        if len(vectors) != len(texts) or any(len(v) != self.dimensions for v in vectors):
+            raise TransientError("Embedding provider returned an unexpected response", code="embedding_bad_response")
+        return vectors

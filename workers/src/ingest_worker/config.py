@@ -22,3 +22,8 @@ class Settings(BaseSettings):
     poll_interval_seconds: float = Field(default=2.0, gt=0, alias="WORKER_POLL_INTERVAL_SECONDS")
     scheduler_interval_seconds: float = Field(default=30.0, gt=0, alias="WORKER_SCHEDULER_INTERVAL_SECONDS")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    embeddings_provider: str = Field(default="openai", pattern="^(openai|fake)$", alias="EMBEDDINGS_PROVIDER")
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    embedding_model: str = Field(default="text-embedding-3-small", alias="EMBEDDING_MODEL")
+    embedding_dimensions: int = Field(default=1536, ge=8, le=2000, alias="EMBEDDING_DIMENSIONS")
+    max_file_mb: int = Field(default=100, ge=1, le=2048, alias="MAX_FILE_MB")
