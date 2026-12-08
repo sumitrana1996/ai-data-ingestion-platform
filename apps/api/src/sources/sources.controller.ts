@@ -1,0 +1,175 @@
+import { Body, Controller, Get, Headers, Param, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { AuditService } from '../audit/audit.service.js';
+import { CurrentPrincipal, RequireScope } from '../auth/decorators.js';
+import type { Principal } from '../auth/principal.js';
+import { ApiError } from '../common/errors.js';
+import { uuid } from '../common/ids.js';
+import { parse } from '../common/validation.js';
+import { CredentialsCipher } from '../crypto/credentials-cipher.js';
+import type { DataSource, Pipeline } from '../generated/prisma/client.js';
+import { JobsService, toJobJson } from '../jobs/jobs.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { ProjectAccess } from '../projects/project-access.service.js';
+
+const schedule = z.number().int().min(5).max(7 * 24 * 60).nullable().optional();
+
+const createBody = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('upload'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+  }),
+  z.object({
+    type: z.literal('s3'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    config: z.object({
+      bucket: z.string().min(3).max(63),
+      prefix: z.string().max(1024).default(''),
+      region: z.string().min(1).max(32),
+      /** Only for S3-compatible stores such as MinIO; leave unset for AWS. */
+      endpoint: z.string().url().optional(),
+    }),
+    /** Omit to use the platform's own IAM role with a bucket policy granting access. */
+    credential: z
+      .object({ access_key_id: z.string().min(1), secret_access_key: z.string().min(1) })
+      .optional(),
+    schedule_minutes: schedule,
+  }),
+]);
+
+const listQuery = z.object({ project_id: uuid.optional() });
+
+type SourceWithPipeline = DataSource & { pipelines: Pipeline[] };
+
+function toSourceJson(s: SourceWithPipeline) {
+  const pipeline = s.pipelines[0];
+  return {
+    id: s.id,
+    project_id: s.projectId,
+    type: s.type.toLowerCase(),
+    name: s.name,
+    config: s.config,
+    has_credential: s.credentialId !== null,
+    status: s.status,
+    status_reason: s.statusReason,
+    pipeline: pipeline
+      ? { id: pipeline.id, schedule_minutes: pipeline.scheduleMinutes, next_run_at: pipeline.nextRunAt?.toISOString() ?? null }
+      : null,
+    created_at: s.createdAt.toISOString(),
+  };
+}
+
+@Controller('v1/sources')
+export class SourcesController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: ProjectAccess,
+    private readonly cipher: CredentialsCipher,
+    private readonly jobs: JobsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Post()
+  @RequireScope('sources:write')
+  async create(@CurrentPrincipal() principal: Principal, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const input = parse(createBody, body);
+    const project = await this.access.resolve(principal, input.project_id);
+
+    const source = await this.prisma.$transaction(async (tx) => {
+      const credential =
+        input.type === 's3' && input.credential
+          ? await tx.connectorCredential.create({
+              data: {
+                organizationId: project.organizationId,
+                provider: 's3',
+                encryptedSecret: this.cipher.encrypt(JSON.stringify(input.credential)),
+              },
+            })
+          : null;
+      const scheduleMinutes = input.type === 's3' ? (input.schedule_minutes ?? null) : null;
+      const created = await tx.dataSource.create({
+        data: {
+          organizationId: project.organizationId,
+          projectId: project.id,
+          type: input.type === 's3' ? 'S3' : 'UPLOAD',
+          name: input.name,
+          config: input.type === 's3' ? input.config : {},
+          credentialId: credential?.id,
+          pipelines: {
+            create: {
+              organizationId: project.organizationId,
+              name: 'default',
+              scheduleMinutes,
+              nextRunAt: scheduleMinutes ? new Date() : null,
+            },
+          },
+        },
+        include: { pipelines: true },
+      });
+      await this.audit.record(principal, 'source.create', `source:${created.id}`, { type: input.type }, tx);
+      return created;
+    });
+    res.status(201);
+    return toSourceJson(source);
+  }
+
+  @Get()
+  @RequireScope('sources:read')
+  async list(@CurrentPrincipal() principal: Principal, @Query() query: unknown) {
+    const { project_id } = parse(listQuery, query);
+    const where = { ...this.access.scope(principal), ...(project_id ? { projectId: project_id } : {}) };
+    if (principal.kind === 'api_key' && project_id && project_id !== principal.projectId) return { data: [] };
+    const sources = await this.prisma.dataSource.findMany({
+      where,
+      include: { pipelines: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return { data: sources.map(toSourceJson) };
+  }
+
+  @Get(':sourceId')
+  @RequireScope('sources:read')
+  async get(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string) {
+    return toSourceJson(await this.load(principal, sourceId));
+  }
+
+  /** Starts a sync now. Send an Idempotency-Key header to make retries safe. */
+  @Post(':sourceId/sync')
+  @RequireScope('pipelines:run')
+  async sync(
+    @CurrentPrincipal() principal: Principal,
+    @Param('sourceId') sourceId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (idempotencyKey !== undefined && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+      throw ApiError.badRequest('Idempotency-Key must be 8 to 128 characters: letters, digits, . _ : -');
+    }
+    const source = await this.load(principal, sourceId);
+    if (source.status === 'PAUSED') {
+      throw ApiError.conflict('source_paused', 'Source is paused; fix its credentials or resume it first');
+    }
+    const pipeline = source.pipelines[0];
+    if (!pipeline) throw ApiError.notFound('Pipeline');
+    const { job, created } = await this.jobs.enqueue(
+      principal,
+      { ...pipeline, projectId: source.projectId },
+      'MANUAL',
+      idempotencyKey,
+    );
+    res.status(created ? 202 : 200);
+    return toJobJson(job);
+  }
+
+  private async load(principal: Principal, sourceId: string): Promise<SourceWithPipeline> {
+    const source = await this.prisma.dataSource.findFirst({
+      where: { id: parse(uuid, sourceId), ...this.access.scope(principal) },
+      include: { pipelines: true },
+    });
+    if (!source) throw ApiError.notFound('Source');
+    return source;
+  }
+}

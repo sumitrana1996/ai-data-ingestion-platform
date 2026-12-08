@@ -1,0 +1,398 @@
+// Release 1 data model. See docs/release-1-scope.md.
+//
+// Rules that every model follows:
+// - Every tenant-owned row carries organization_id directly, so any query can be
+//   scoped without a join and Postgres row-level security can be added later.
+// - Table and column names are snake_case because the Python workers read and
+//   write the same tables with plain SQL.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrgStatus {
+  ACTIVE
+  SUSPENDED
+
+  @@map("org_status")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+
+  @@map("role")
+}
+
+enum SourceType {
+  UPLOAD
+  S3
+
+  @@map("source_type")
+}
+
+enum SourceStatus {
+  ACTIVE
+  PAUSED
+  ERROR
+
+  @@map("source_status")
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  EXTRACTING
+  NORMALIZING
+  INDEXING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+  CANCELLED
+
+  @@map("job_status")
+}
+
+enum JobTrigger {
+  MANUAL
+  SCHEDULE
+  RETRY
+
+  @@map("job_trigger")
+}
+
+enum DocumentStatus {
+  ACTIVE
+  DELETED
+
+  @@map("document_status")
+}
+
+model Organization {
+  id         String    @id @default(uuid()) @db.Uuid
+  clerkOrgId String    @unique @map("clerk_org_id")
+  name       String
+  slug       String    @unique
+  status     OrgStatus @default(ACTIVE)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships Membership[]
+  projects    Project[]
+
+  @@map("organizations")
+}
+
+model User {
+  id          String   @id @default(uuid()) @db.Uuid
+  clerkUserId String   @unique @map("clerk_user_id")
+  email       String?
+  name        String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships Membership[]
+
+  @@map("users")
+}
+
+model Membership {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  role           Role     @default(MEMBER)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Project {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  slug           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  apiKeys      ApiKey[]
+  sources      DataSource[]
+
+  @@unique([organizationId, slug])
+  @@map("projects")
+}
+
+model ApiKey {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  name           String
+  /// First characters of the key, shown in the dashboard to tell keys apart.
+  prefix         String
+  /// SHA-256 of the full key. The key itself is shown once and never stored.
+  keyHash        String    @unique @map("key_hash")
+  scopes         String[]
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, projectId])
+  @@map("api_keys")
+}
+
+model ConnectorCredential {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  provider        String
+  /// AES-256-GCM ciphertext (iv, tag and data, base64). Never returned by the API.
+  encryptedSecret String   @map("encrypted_secret")
+  keyVersion      Int      @default(1) @map("key_version")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sources DataSource[]
+
+  @@index([organizationId])
+  @@map("connector_credentials")
+}
+
+model DataSource {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  type           SourceType
+  name           String
+  /// Non-secret settings only, for example bucket, prefix and region.
+  config         Json         @default("{}")
+  credentialId   String?      @map("credential_id") @db.Uuid
+  status         SourceStatus @default(ACTIVE)
+  statusReason   String?      @map("status_reason")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project    Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential ConnectorCredential? @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  pipelines  Pipeline[]
+  syncStates SourceSyncState[]
+  documents  Document[]
+
+  @@index([organizationId, projectId])
+  @@map("data_sources")
+}
+
+model Pipeline {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  sourceId       String   @map("source_id") @db.Uuid
+  name           String
+  /// Chunking and embedding settings. Bumping configVersion triggers re-indexing.
+  config         Json     @default("{}")
+  configVersion  Int      @default(1) @map("config_version")
+  /// Poll interval in minutes. Null means manual sync only.
+  scheduleMinutes Int?    @map("schedule_minutes")
+  nextRunAt      DateTime? @map("next_run_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  source DataSource      @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  jobs   IngestionJob[]
+
+  @@index([organizationId])
+  @@index([sourceId])
+  @@index([nextRunAt])
+  @@map("pipelines")
+}
+
+model SourceSyncState {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  sourceId       String    @map("source_id") @db.Uuid
+  /// Connector-specific resource, for example an S3 prefix.
+  resourceKey    String    @map("resource_key")
+  checkpoint     Json      @default("{}")
+  lastSuccessAt  DateTime? @map("last_success_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  source DataSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, resourceKey])
+  @@index([organizationId])
+  @@map("source_sync_states")
+}
+
+model IngestionJob {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  projectId      String     @map("project_id") @db.Uuid
+  pipelineId     String     @map("pipeline_id") @db.Uuid
+  status         JobStatus  @default(QUEUED)
+  trigger        JobTrigger @default(MANUAL)
+  idempotencyKey String     @unique @map("idempotency_key")
+  attempts       Int        @default(0)
+  maxAttempts    Int        @default(5) @map("max_attempts")
+  /// Earliest time a worker may pick the job up. Used for retry backoff.
+  runAfter       DateTime   @default(now()) @map("run_after") @db.Timestamptz(3)
+  leaseOwner     String?    @map("lease_owner")
+  leaseUntil     DateTime?  @map("lease_until") @db.Timestamptz(3)
+  /// Per-stage counters, for example {"discovered": 10, "indexed": 9, "failed": 1}.
+  counters       Json       @default("{}")
+  errorCode      String?    @map("error_code")
+  errorMessage   String?    @map("error_message")
+  startedAt      DateTime?  @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?  @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  pipeline Pipeline     @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  attemptLog JobAttempt[]
+
+  @@index([organizationId, projectId, createdAt])
+  @@index([pipelineId, createdAt])
+  @@index([status, runAfter])
+  @@map("ingestion_jobs")
+}
+
+model JobAttempt {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  jobId          String    @map("job_id") @db.Uuid
+  attemptNo      Int       @map("attempt_no")
+  workerId       String    @map("worker_id")
+  stage          JobStatus
+  startedAt      DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  errorCode      String?   @map("error_code")
+  errorMessage   String?   @map("error_message")
+
+  job IngestionJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, attemptNo])
+  @@index([organizationId])
+  @@map("job_attempts")
+}
+
+model Document {
+  id              String         @id @default(uuid()) @db.Uuid
+  organizationId  String         @map("organization_id") @db.Uuid
+  projectId       String         @map("project_id") @db.Uuid
+  sourceId        String         @map("source_id") @db.Uuid
+  /// Stable identity in the source, for example the S3 object key.
+  externalId      String         @map("external_id")
+  title           String?
+  mimeType        String?        @map("mime_type")
+  status          DocumentStatus @default(ACTIVE)
+  activeVersionId String?        @unique @map("active_version_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  source        DataSource        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  activeVersion DocumentVersion?  @relation("ActiveVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
+  versions      DocumentVersion[] @relation("Versions")
+
+  @@unique([sourceId, externalId])
+  @@index([organizationId, projectId, status])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  versionNo      Int      @map("version_no")
+  contentHash    String   @map("content_hash")
+  /// Source version metadata, for example S3 ETag, size and last-modified.
+  sourceVersion  Json     @default("{}") @map("source_version")
+  artifactUri    String?  @map("artifact_uri")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  document   Document  @relation("Versions", fields: [documentId], references: [id], onDelete: Cascade)
+  activeFor  Document? @relation("ActiveVersion")
+  chunks     Chunk[]
+
+  @@unique([documentId, versionNo])
+  @@index([organizationId])
+  @@map("document_versions")
+}
+
+model Chunk {
+  id                String   @id @default(uuid()) @db.Uuid
+  organizationId    String   @map("organization_id") @db.Uuid
+  projectId         String   @map("project_id") @db.Uuid
+  documentVersionId String   @map("document_version_id") @db.Uuid
+  ordinal           Int
+  content           String
+  /// Provenance such as page number, heading path and character offsets.
+  metadata          Json     @default("{}")
+  /// Postgres full-text vector, maintained by a generated column (see migration).
+  contentTsv        Unsupported("tsvector")? @map("content_tsv")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  documentVersion DocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Cascade)
+  embeddings      Embedding[]
+
+  @@unique([documentVersionId, ordinal])
+  @@index([organizationId, projectId])
+  @@map("chunks")
+}
+
+model Embedding {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  chunkId        String   @map("chunk_id") @db.Uuid
+  /// Provider and model, for example "openai/text-embedding-3-small".
+  modelId        String   @map("model_id")
+  dimensions     Int
+  /// pgvector column. The HNSW index per model and dimension is created in step 3.
+  embedding      Unsupported("vector")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  chunk Chunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+
+  @@unique([chunkId, modelId])
+  @@index([organizationId, projectId, modelId])
+  @@map("embeddings")
+}
+
+model UsageRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  metric         String
+  quantity       BigInt
+  idempotencyKey String   @unique @map("idempotency_key")
+  occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([organizationId, projectId, metric, occurredAt])
+  @@map("usage_records")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// "user:<id>" or "api_key:<id>".
+  actor          String
+  action         String
+  target         String
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}

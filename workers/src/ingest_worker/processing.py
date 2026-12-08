@@ -1,0 +1,47 @@
+"""Processors turn a claimed job into indexed content.
+
+Step 2 ships the contract and a placeholder. Step 3 adds the upload and S3
+processors (list changes, parse with Docling, chunk, embed, upsert by stable
+chunk ID) behind this same interface.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Protocol
+
+from .queue import ClaimedJob
+
+Counters = dict[str, int]
+
+
+class StageReporter(Protocol):
+    """Lets a processor report progress. Raises LeaseLostError if the job was cancelled."""
+
+    def __call__(self, stage: str, counters: Counters | None = None) -> None: ...
+
+
+class Processor(Protocol):
+    def run(self, job: ClaimedJob, report: StageReporter) -> Counters:
+        """Processes the job and returns final counters. Must be idempotent: a job can be
+        replayed after a crash, so writes upsert by stable IDs and checkpoints are saved
+        only after the index is durable."""
+        ...
+
+
+class PlaceholderProcessor:
+    """Walks the stages without touching any data. Replaced per source type in step 3."""
+
+    def run(self, job: ClaimedJob, report: StageReporter) -> Counters:
+        counters: Counters = {"discovered": 0, "processed": 0, "indexed": 0, "skipped": 0, "failed": 0}
+        report("EXTRACTING", counters)
+        report("NORMALIZING", counters)
+        report("INDEXING", counters)
+        return counters
+
+
+ProcessorFactory = Callable[[ClaimedJob], Processor]
+
+
+def default_processor_factory(job: ClaimedJob) -> Processor:
+    return PlaceholderProcessor()

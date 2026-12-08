@@ -1,0 +1,94 @@
+# AI-Ready Data Ingestion Platform
+
+Connect company data once, keep it fresh and governed, and serve it to AI applications through a search API.
+
+Release 1 scope: file upload and S3 sources, parsing and chunking, embeddings in pgvector, hybrid search, multi-tenant organizations and projects, API keys, and a job dashboard. The full scope is in [docs/release-1-scope.md](docs/release-1-scope.md).
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `apps/api` | Control plane: NestJS + Prisma REST API. Auth (Clerk sessions and API keys), tenancy, sources, jobs, search. Owns the database schema and migrations. |
+| `workers` | Data plane: Python workers that claim jobs from Postgres and run connectors, parsing, chunking and embedding. |
+| `apps/web` | Dashboard (Next.js), coming in step 3. |
+| `infra` | AWS infrastructure as code, coming with the staging deploy. |
+| `docs` | Scope, architecture decisions and runbooks. |
+
+## How it fits together
+
+- The API never does heavy work. A sync request writes an `ingestion_jobs` row and returns `202`.
+- Workers claim jobs with `FOR UPDATE SKIP LOCKED` and hold a renewable lease. A crashed worker's lease expires and another worker picks the job up. Every write is conditional on still holding the lease, so a cancelled job is never overwritten.
+- Postgres is the only shared state: metadata, the job queue, chunks, vectors (pgvector) and full-text search.
+- Every tenant-owned row carries `organization_id`. A resource in another organization always returns `404`, never `403`.
+- Connector credentials are encrypted with AES-256-GCM before they reach the database and are never returned by the API.
+
+## Local development
+
+Requirements: Node 22 with pnpm 10, Python 3.12+ with [uv](https://docs.astral.sh/uv/), Docker.
+
+```bash
+cp .env.example .env
+# Set CREDENTIALS_ENCRYPTION_KEY: openssl rand -base64 32
+# Set CLERK_SECRET_KEY from the Clerk dashboard to sign in from the dashboard.
+docker compose up --build
+```
+
+This starts Postgres with pgvector, MinIO (S3-compatible, console on http://localhost:9001), runs migrations, then starts the API on http://localhost:3000 and one worker.
+
+To work on one part outside Docker, start just the infrastructure with `docker compose up postgres minio minio-setup`, then:
+
+```bash
+# API
+pnpm install
+cd apps/api
+cp ../../.env .env
+pnpm prisma:migrate
+pnpm build && pnpm start
+
+# Worker
+cd workers
+uv sync
+uv run ingest-worker
+```
+
+## Tests
+
+Each part has two suites:
+
+- **Unit tests** need nothing running and finish in about a second. They cover auth and scopes, API keys, encryption, config, validation, error handling, tenant access rules, job enqueueing and the worker's handling of every job outcome, using mocks or fakes for the database.
+- **Integration tests** run against a real Postgres with pgvector (the one Docker Compose starts) and create their own throwaway databases. They cover the HTTP API end to end, tenant isolation, concurrent syncs, and the job queue's locking, leases, retries and scheduling.
+
+```bash
+pnpm --filter @ingest/api test:unit          # API unit tests
+pnpm --filter @ingest/api test               # API unit + integration
+pnpm --filter @ingest/api test:coverage      # with coverage report
+
+cd workers
+uv run pytest tests/unit                     # worker unit tests
+uv run pytest --cov=ingest_worker            # worker unit + integration, with coverage
+```
+
+Unit tests live next to the code (`apps/api/src/**/*.spec.ts`) or in `workers/tests/unit`. Integration tests live in `apps/api/test` and `workers/tests/integration`.
+
+CI runs lint, type checks, both suites with coverage, and both Docker builds on every pull request.
+
+## Database changes
+
+`apps/api/prisma/schema.prisma` is the source of truth. Create a migration with `pnpm --filter @ingest/api prisma:migrate:dev --name <change>`.
+
+The first migration has hand-written SQL that Prisma cannot express: the pgvector extension, the generated full-text column with its GIN index, and the "one active job per pipeline" partial unique index. Prisma may propose dropping the GIN index in a new migration; delete those lines before committing.
+
+## API quick tour
+
+```bash
+# Dashboard users authenticate with a Clerk session token; applications use a project API key
+# (creating sources needs a key with the sources:write scope).
+curl -X POST localhost:3000/v1/sources -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"type":"s3","name":"Policies","config":{"bucket":"acme-docs","prefix":"hr/","region":"us-east-1"}}'
+
+curl -X POST localhost:3000/v1/sources/$SOURCE_ID/sync -H "Authorization: Bearer $KEY" -H "Idempotency-Key: sync-2026-12-08-001"
+
+curl localhost:3000/v1/jobs/$JOB_ID -H "Authorization: Bearer $KEY"
+```
+
+Errors always look like `{"error": {"code": "job_already_active", "message": "...", "request_id": "req_..."}}`.

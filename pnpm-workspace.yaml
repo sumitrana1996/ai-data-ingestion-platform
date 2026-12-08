@@ -1,0 +1,6 @@
+packages:
+  - "apps/*"
+onlyBuiltDependencies:
+  - "@prisma/engines"
+  - "@swc/core"
+  - prisma
