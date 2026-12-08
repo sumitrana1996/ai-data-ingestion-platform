@@ -31,6 +31,9 @@ jobs:
       TEST_DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Test the branch itself; the synthetic PR merge commit is not always fetchable.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -69,6 +72,9 @@ jobs:
         working-directory: workers
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Test the branch itself; the synthetic PR merge commit is not always fetchable.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
@@ -87,6 +93,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Test the branch itself; the synthetic PR merge commit is not always fetchable.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: docker/setup-buildx-action@v3
       - name: Build API image
         uses: docker/build-push-action@v6
