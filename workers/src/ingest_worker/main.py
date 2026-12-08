@@ -6,6 +6,7 @@ from psycopg_pool import ConnectionPool
 
 from .config import Settings
 from .log_config import configure_logging
+from .processing import build_processor_factory
 from .runner import Worker
 
 
@@ -24,7 +25,7 @@ def main() -> None:
 
     pool = ConnectionPool(settings.database_url, min_size=1, max_size=settings.concurrency * 2 + 2, open=True)
     try:
-        Worker(settings, pool).serve(shutdown)
+        Worker(settings, pool, processor_factory=build_processor_factory(settings, pool)).serve(shutdown)
     finally:
         pool.close()
 

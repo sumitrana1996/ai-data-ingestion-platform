@@ -8,6 +8,11 @@ dependencies = [
     "pydantic-settings>=2.6",
     "cryptography>=44",
     "structlog>=25",
+    "pypdf>=7.3.1",
+    "python-docx>=1.2.0",
+    "beautifulsoup4>=4.15.0",
+    "boto3>=1.44.20",
+    "httpx>=0.29.0",
 ]
 
 [dependency-groups]
@@ -16,6 +21,7 @@ dev = [
     "ruff>=0.9",
     "mypy>=1.14",
     "pytest-cov>=7.1.0",
+    "moto[s3]>=5.2.7",
 ]
 
 [project.scripts]
@@ -37,12 +43,16 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S311", "S608"]
+"tests/**" = ["S106", "S311", "S608"]
 
 [tool.mypy]
 strict = true
 packages = ["ingest_worker"]
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["boto3", "botocore", "botocore.*", "moto", "moto.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

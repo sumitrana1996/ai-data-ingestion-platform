@@ -22,7 +22,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
       ({ status, code, message, details } = exception);
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
-      code = status === HttpStatus.NOT_FOUND ? 'not_found' : 'http_error';
+      code =
+        status === HttpStatus.NOT_FOUND ? 'not_found' : status === HttpStatus.PAYLOAD_TOO_LARGE ? 'payload_too_large' : 'http_error';
       message = exception.message;
     } else {
       // Unknown errors are logged in full but never echoed to the client.

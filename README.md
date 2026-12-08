@@ -92,3 +92,12 @@ curl localhost:3000/v1/jobs/$JOB_ID -H "Authorization: Bearer $KEY"
 ```
 
 Errors always look like `{"error": {"code": "job_already_active", "message": "...", "request_id": "req_..."}}`.
+
+## Upload, index and search (step 3)
+
+1. `POST /v1/sources` with `{"type":"upload","project_id":...,"name":...}` creates an upload source.
+2. `POST /v1/sources/:id/files` (multipart field `files`, up to 10 files; txt, md, html, pdf, docx) stores the files and queues a sync. The worker extracts, chunks, embeds and indexes them.
+3. `POST /v1/search` with `{"query":"...","top_k":5,"filters":{"source_ids":[],"source_types":[]}}` returns cited chunks, ranked by vector and full-text search merged with reciprocal rank fusion. API keys need the `search:query` scope and are bound to one project.
+4. `GET /v1/documents` lists indexed documents; `DELETE /v1/documents/:id` removes an uploaded document. `GET /v1/usage` reports usage counts.
+
+Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for production) or `openai` with `OPENAI_API_KEY`. The API and worker must use the same `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS`.

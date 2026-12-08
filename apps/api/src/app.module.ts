@@ -7,6 +7,13 @@ import { ClerkSessionVerifier, SessionVerifier } from './auth/session-verifier.j
 import { ApiExceptionFilter } from './common/exception.filter.js';
 import { requestId } from './common/request-id.middleware.js';
 import { APP_CONFIG, type AppConfig } from './config.js';
+import { DocumentsController } from './documents/documents.controller.js';
+import { EmbeddingProvider, createEmbeddingProvider } from './embeddings/embedding-provider.js';
+import { ObjectStorage, S3ObjectStorage } from './storage/object-storage.js';
+import { SearchController } from './search/search.controller.js';
+import { SearchService } from './search/search.service.js';
+import { UsageController } from './usage/usage.controller.js';
+import { UploadsController } from './sources/uploads.controller.js';
 import { CredentialsCipher } from './crypto/credentials-cipher.js';
 import { HealthController } from './health/health.controller.js';
 import { JobsController } from './jobs/jobs.controller.js';
@@ -25,10 +32,23 @@ export class AppModule implements NestModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, ProjectsController, ApiKeysController, SourcesController, JobsController],
+      controllers: [
+        HealthController,
+        ProjectsController,
+        ApiKeysController,
+        SourcesController,
+        UploadsController,
+        JobsController,
+        DocumentsController,
+        SearchController,
+        UsageController,
+      ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: SessionVerifier, useClass: ClerkSessionVerifier },
+        { provide: EmbeddingProvider, useFactory: () => createEmbeddingProvider(config) },
+        { provide: ObjectStorage, useFactory: () => new S3ObjectStorage(config) },
+        SearchService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
         PrismaService,
