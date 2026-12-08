@@ -29,8 +29,14 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ CREDENTIALS_ENCRYPTION_KEY: valid.CREDENTIALS_ENCRYPTION_KEY })).toThrow(/DATABASE_URL/);
   });
 
+  it('rejects the fake embedder in production and requires a key for openai', () => {
+    const prod = { ...valid, NODE_ENV: 'production', CLERK_SECRET_KEY: 'sk_test_x' };
+    expect(() => loadConfig({ ...prod, EMBEDDINGS_PROVIDER: 'fake' })).toThrow(/fake/);
+    expect(() => loadConfig({ ...prod, EMBEDDINGS_PROVIDER: 'openai' })).toThrow(/OPENAI_API_KEY/);
+  });
+
   it('requires a Clerk secret key in production', () => {
-    expect(() => loadConfig({ ...valid, NODE_ENV: 'production' })).toThrow(/CLERK_SECRET_KEY is required/);
-    expect(loadConfig({ ...valid, NODE_ENV: 'production', CLERK_SECRET_KEY: 'sk_test_x' }).NODE_ENV).toBe('production');
+    expect(() => loadConfig({ ...valid, NODE_ENV: 'production', EMBEDDINGS_PROVIDER: 'openai', OPENAI_API_KEY: 'k' })).toThrow(/CLERK_SECRET_KEY is required/);
+    expect(loadConfig({ ...valid, NODE_ENV: 'production', CLERK_SECRET_KEY: 'sk_test_x', EMBEDDINGS_PROVIDER: 'openai', OPENAI_API_KEY: 'k' }).NODE_ENV).toBe('production');
   });
 });

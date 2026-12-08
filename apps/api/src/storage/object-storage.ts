@@ -1,0 +1,72 @@
+import { DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import type { AppConfig } from '../config.js';
+
+/** Where uploaded files live. S3 in production and MinIO locally; in memory for tests. */
+export abstract class ObjectStorage {
+  abstract readonly bucket: string;
+  abstract put(key: string, body: Buffer, contentType?: string): Promise<void>;
+  abstract delete(key: string): Promise<void>;
+  /** Deletes every object under a prefix. Used when a source is removed. */
+  abstract deletePrefix(prefix: string): Promise<number>;
+}
+
+export class S3ObjectStorage extends ObjectStorage {
+  private readonly client: S3Client;
+  readonly bucket: string;
+
+  constructor(config: AppConfig) {
+    super();
+    this.bucket = config.S3_BUCKET;
+    this.client = new S3Client({
+      region: config.S3_REGION,
+      ...(config.S3_ENDPOINT ? { endpoint: config.S3_ENDPOINT, forcePathStyle: true } : {}),
+      ...(config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY
+        ? { credentials: { accessKeyId: config.S3_ACCESS_KEY_ID, secretAccessKey: config.S3_SECRET_ACCESS_KEY } }
+        : {}),
+    });
+  }
+
+  async put(key: string, body: Buffer, contentType?: string): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, ServerSideEncryption: 'AES256' }),
+    );
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  async deletePrefix(prefix: string): Promise<number> {
+    let deleted = 0;
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
+      if (keys.length) {
+        await this.client.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: keys } }));
+        deleted += keys.length;
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return deleted;
+  }
+}
+
+export class InMemoryObjectStorage extends ObjectStorage {
+  readonly bucket = 'test-bucket';
+  readonly objects = new Map<string, { body: Buffer; contentType?: string }>();
+
+  async put(key: string, body: Buffer, contentType?: string): Promise<void> {
+    this.objects.set(key, { body, contentType });
+  }
+  async delete(key: string): Promise<void> {
+    this.objects.delete(key);
+  }
+  async deletePrefix(prefix: string): Promise<number> {
+    const keys = [...this.objects.keys()].filter((k) => k.startsWith(prefix));
+    keys.forEach((k) => this.objects.delete(k));
+    return keys.length;
+  }
+}

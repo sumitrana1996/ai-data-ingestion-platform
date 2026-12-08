@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Inject, Param, Post, Query, Res } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
@@ -7,6 +8,8 @@ import type { Principal } from '../auth/principal.js';
 import { ApiError } from '../common/errors.js';
 import { uuid } from '../common/ids.js';
 import { parse } from '../common/validation.js';
+import { APP_CONFIG, type AppConfig } from '../config.js';
+import { ObjectStorage } from '../storage/object-storage.js';
 import { CredentialsCipher } from '../crypto/credentials-cipher.js';
 import type { DataSource, Pipeline } from '../generated/prisma/client.js';
 import { JobsService, toJobJson } from '../jobs/jobs.service.js';
@@ -70,6 +73,8 @@ export class SourcesController {
     private readonly cipher: CredentialsCipher,
     private readonly jobs: JobsService,
     private readonly audit: AuditService,
+    private readonly storage: ObjectStorage,
+    @Inject(APP_CONFIG) private readonly appConfig: AppConfig,
   ) {}
 
   @Post()
@@ -90,13 +95,22 @@ export class SourcesController {
             })
           : null;
       const scheduleMinutes = input.type === 's3' ? (input.schedule_minutes ?? null) : null;
+      const sourceId = randomUUID();
+      // Uploaded files live in the platform bucket under a per-source prefix; the worker syncs them like any S3 source.
+      const uploadConfig = {
+        bucket: this.storage.bucket,
+        prefix: `uploads/${project.organizationId}/${sourceId}/`,
+        region: this.appConfig.S3_REGION,
+        ...(this.appConfig.S3_ENDPOINT ? { endpoint: this.appConfig.S3_ENDPOINT } : {}),
+      };
       const created = await tx.dataSource.create({
         data: {
+          id: sourceId,
           organizationId: project.organizationId,
           projectId: project.id,
           type: input.type === 's3' ? 'S3' : 'UPLOAD',
           name: input.name,
-          config: input.type === 's3' ? input.config : {},
+          config: input.type === 's3' ? input.config : uploadConfig,
           credentialId: credential?.id,
           pipelines: {
             create: {

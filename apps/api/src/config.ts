@@ -9,6 +9,17 @@ const schema = z.object({
     .string()
     .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64 encoded'),
   CLERK_SECRET_KEY: z.string().optional(),
+  EMBEDDINGS_PROVIDER: z.enum(['openai', 'fake']).default('fake'),
+  OPENAI_API_KEY: z.string().optional(),
+  EMBEDDING_MODEL: z.string().default('text-embedding-3-small'),
+  EMBEDDING_DIMENSIONS: z.coerce.number().int().min(8).max(2000).default(1536),
+  /** Bucket for uploaded files. In AWS leave the endpoint and keys unset to use the task's IAM role. */
+  S3_BUCKET: z.string().default('ingest-artifacts'),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  MAX_FILE_MB: z.coerce.number().int().min(1).max(2048).default(100),
   CLERK_AUTHORIZED_PARTIES: z
     .string()
     .optional()
@@ -25,6 +36,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.data.NODE_ENV === 'production' && !parsed.data.CLERK_SECRET_KEY) {
     throw new Error('Invalid configuration: CLERK_SECRET_KEY is required in production');
+  }
+  if (parsed.data.EMBEDDINGS_PROVIDER === 'openai' && !parsed.data.OPENAI_API_KEY) {
+    throw new Error('Invalid configuration: OPENAI_API_KEY is required when EMBEDDINGS_PROVIDER=openai');
+  }
+  if (parsed.data.NODE_ENV === 'production' && parsed.data.EMBEDDINGS_PROVIDER === 'fake') {
+    throw new Error('Invalid configuration: EMBEDDINGS_PROVIDER=fake is not allowed in production');
   }
   return parsed.data;
 }
