@@ -82,7 +82,8 @@ class Factory:
         job_id = str(uuid.uuid4())
         self.conn.execute(
             "INSERT INTO ingestion_jobs (id, organization_id, project_id, pipeline_id, status, idempotency_key,"
-            " max_attempts, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, now())",
+            " max_attempts, run_after, updated_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, now() - interval '1 second', now())",
             (job_id, ids["org"], ids["project"], ids["pipeline"], status, job_id, max_attempts),
         )
         return job_id

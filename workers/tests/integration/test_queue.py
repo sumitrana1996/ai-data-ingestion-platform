@@ -74,7 +74,7 @@ def test_transient_errors_fail_after_max_attempts(settings: Settings, pool: Conn
     w = worker(settings, pool, Scripted(TransientError("boom")))
     for _ in range(2):
         w.run_once()
-        db.conn.execute("UPDATE ingestion_jobs SET run_after = now() WHERE id = %s", (job_id,))
+        db.conn.execute("UPDATE ingestion_jobs SET run_after = now() - interval '1 second' WHERE id = %s", (job_id,))
     row = db.get_job(job_id)
     assert row["status"] == "FAILED" and row["attempts"] == 2
 
