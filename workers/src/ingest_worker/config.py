@@ -27,3 +27,5 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="text-embedding-3-small", alias="EMBEDDING_MODEL")
     embedding_dimensions: int = Field(default=1536, ge=8, le=2000, alias="EMBEDDING_DIMENSIONS")
     max_file_mb: int = Field(default=100, ge=1, le=2048, alias="MAX_FILE_MB")
+    # Local development only: lets Postgres sources point at private addresses such as localhost.
+    allow_private_db_hosts: bool = Field(default=False, alias="ALLOW_PRIVATE_DB_HOSTS")

@@ -105,3 +105,7 @@ Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for produc
 ## Dashboard
 
 `apps/web` is a Next.js app (Clerk sign-in, organization switcher) for creating projects, uploading files, watching syncs, searching and managing API keys. It calls the API through a server-side proxy at `/api/proxy`, so the API needs no CORS setup. Run it with `pnpm --filter @ingest/web dev` (port 3001) after copying `apps/web/.env.example` to `apps/web/.env.local`, or with `docker compose up` (the `web` service; set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `.env`). Users must belong to a Clerk organization.
+
+## Postgres source
+
+`POST /v1/sources` with `type: "postgres"`, a `config` (`host`, `port`, `database`, `schema`, `table`, `id_column`, `text_columns`, optional `title_column`, `sslmode`) and a `credential` (`username`, `password`) indexes each row of a table as one document. The password is encrypted at rest and never returned. See [docs/operations.md](docs/operations.md) for the safety rules, limits, backups and load testing.

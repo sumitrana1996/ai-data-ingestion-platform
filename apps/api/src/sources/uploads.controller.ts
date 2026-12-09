@@ -1,3 +1,4 @@
+import { RateLimit } from '../common/rate-limit.js';
 import { Controller, HttpCode, Inject, Param, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { AuditService } from '../audit/audit.service.js';
@@ -34,6 +35,7 @@ export class UploadsController {
    * Stores files for an upload source and queues a sync that indexes them. Uploading a file with
    * an existing name replaces it (the old version is kept in history).
    */
+  @RateLimit(30)
   @Post()
   @HttpCode(202)
   @RequireScope('sources:write')

@@ -1,0 +1,85 @@
+import type { INestApplication } from '@nestjs/common';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { session, startApp, unique } from './helpers.js';
+
+let app: INestApplication;
+let http: Awaited<ReturnType<typeof startApp>>['http'];
+
+beforeAll(async () => {
+  ({ app, http } = await startApp());
+});
+afterAll(async () => {
+  await app?.close();
+});
+
+const config = {
+  host: 'db.example.com',
+  database: 'app',
+  table: 'articles',
+  id_column: 'id',
+  text_columns: ['title', 'body'],
+};
+
+async function setup() {
+  const admin = session(unique('user'), unique('org'), 'admin');
+  const project = (await http.post('/v1/projects').set('Authorization', admin).send({ name: 'P' }).expect(201)).body;
+  const create = (body: object) =>
+    http.post('/v1/sources').set('Authorization', admin).send({ type: 'postgres', project_id: project.id, name: 'CRM', ...body });
+  return { admin, project, create };
+}
+
+describe('postgres sources', () => {
+  it('creates a source with defaults and never returns the password', async () => {
+    const { create } = await setup();
+    const res = await create({ config, credential: { username: 'reader', password: 's3cret-pass' }, schedule_minutes: 60 }).expect(201);
+    expect(res.body).toMatchObject({
+      type: 'postgres',
+      has_credential: true,
+      config: { host: 'db.example.com', port: 5432, schema: 'public', sslmode: 'require', table: 'articles' },
+      pipeline: { schedule_minutes: 60 },
+    });
+    expect(JSON.stringify(res.body)).not.toContain('s3cret-pass');
+  });
+
+  it('stores the credential encrypted', async () => {
+    const { create } = await setup();
+    const res = await create({ config, credential: { username: 'reader', password: 'plain-text-pw' } }).expect(201);
+    const prisma = app.get(PrismaService);
+    const source = await prisma.dataSource.findUniqueOrThrow({ where: { id: res.body.id } });
+    const cred = await prisma.connectorCredential.findUniqueOrThrow({ where: { id: source.credentialId! } });
+    expect(cred.provider).toBe('postgres');
+    expect(cred.encryptedSecret).not.toContain('plain-text-pw');
+    expect(cred.encryptedSecret.startsWith('v1.')).toBe(true);
+  });
+
+  it.each([
+    [{ config: { ...config, table: 'a; drop table x' } }],
+    [{ config: { ...config, schema: 'public.evil' } }],
+    [{ config: { ...config, text_columns: [] } }],
+    [{ config: { ...config, text_columns: ['ok', 'bad col'] } }],
+    [{ config: { ...config, sslmode: 'disable' } }],
+    [{ config: { ...config, port: 70000 } }],
+    [{ config: { ...config, host: '' } }],
+    [{ config: undefined }],
+    [{ credential: undefined }],
+    [{ credential: { username: 'reader' } }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { create } = await setup();
+    const body = { config, credential: { username: 'u', password: 'p' }, ...patch };
+    const res = await create(body).expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+
+  it('can be synced on demand and filtered in search', async () => {
+    const { admin, project, create } = await setup();
+    const source = (await create({ config, credential: { username: 'u', password: 'p' } }).expect(201)).body;
+    const sync = await http.post(`/v1/sources/${source.id}/sync`).set('Authorization', admin).expect(202);
+    expect(sync.body.status).toBe('QUEUED');
+    await http
+      .post('/v1/search')
+      .set('Authorization', admin)
+      .send({ query: 'x', project_id: project.id, filters: { source_types: ['postgres'] } })
+      .expect(200);
+  });
+});

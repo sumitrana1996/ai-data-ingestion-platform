@@ -24,7 +24,7 @@ export function session(user: string, org: string, role: 'admin' | 'member' = 'a
   return `Bearer user:${user}|org:${org}|role:${role}`;
 }
 
-export async function startApp(): Promise<{ app: INestApplication; http: ReturnType<typeof request> }> {
+export async function startApp(env: Record<string, string> = {}): Promise<{ app: INestApplication; http: ReturnType<typeof request> }> {
   const dbUrl = new URL(process.env['TEST_DATABASE_ADMIN_URL'] ?? 'postgresql://postgres:postgres@localhost:5432/postgres');
   dbUrl.pathname = `/${process.env['TEST_DATABASE_NAME'] ?? 'ingest_api_test'}`;
   const config = loadConfig({
@@ -34,6 +34,7 @@ export async function startApp(): Promise<{ app: INestApplication; http: ReturnT
     EMBEDDINGS_PROVIDER: 'fake',
     EMBEDDING_DIMENSIONS: '32',
     MAX_FILE_MB: '1',
+    ...env,
   });
   const app = await createApp(config, (module) => {
     module.providers = (module.providers ?? []).map((p) => {

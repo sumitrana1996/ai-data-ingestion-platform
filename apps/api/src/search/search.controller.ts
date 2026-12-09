@@ -1,3 +1,4 @@
+import { RateLimit } from '../common/rate-limit.js';
 import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ const body = z.object({
   filters: z
     .object({
       source_ids: z.array(uuid).max(20).optional(),
-      source_types: z.array(z.enum(['upload', 's3'])).max(2).optional(),
+      source_types: z.array(z.enum(['upload', 's3', 'postgres'])).max(3).optional(),
     })
     .optional(),
 });
@@ -30,6 +31,7 @@ export class SearchController {
     private readonly prisma: PrismaService,
   ) {}
 
+  @RateLimit(120)
   @Post()
   @HttpCode(200)
   @RequireScope('search:query')
@@ -42,7 +44,7 @@ export class SearchController {
       query: input.query,
       topK: input.top_k,
       sourceIds: input.filters?.source_ids,
-      sourceTypes: input.filters?.source_types?.map((t) => (t === 's3' ? 'S3' : 'UPLOAD')),
+      sourceTypes: input.filters?.source_types?.map((t) => (t === 's3' ? 'S3' : t === 'postgres' ? 'POSTGRES' : 'UPLOAD')),
     });
     await this.prisma.usageRecord.create({
       data: {

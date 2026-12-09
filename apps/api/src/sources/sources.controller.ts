@@ -16,6 +16,7 @@ import { JobsService, toJobJson } from '../jobs/jobs.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
 
+const identifier = /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/;
 const schedule = z.number().int().min(5).max(7 * 24 * 60).nullable().optional();
 
 const createBody = z.discriminatedUnion('type', [
@@ -39,6 +40,26 @@ const createBody = z.discriminatedUnion('type', [
     credential: z
       .object({ access_key_id: z.string().min(1), secret_access_key: z.string().min(1) })
       .optional(),
+    schedule_minutes: schedule,
+  }),
+  z.object({
+    type: z.literal('postgres'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    config: z.object({
+      host: z.string().trim().min(1).max(253),
+      port: z.number().int().min(1).max(65535).default(5432),
+      database: z.string().min(1).max(63),
+      schema: z.string().regex(identifier).default('public'),
+      table: z.string().regex(identifier),
+      id_column: z.string().regex(identifier),
+      /** Columns whose text is indexed, in order. Each row becomes one searchable document. */
+      text_columns: z.array(z.string().regex(identifier)).min(1).max(20),
+      title_column: z.string().regex(identifier).optional(),
+      sslmode: z.enum(['require', 'verify-ca', 'verify-full']).default('require'),
+    }),
+    /** Use a read-only database user. */
+    credential: z.object({ username: z.string().min(1), password: z.string().min(1) }),
     schedule_minutes: schedule,
   }),
 ]);
@@ -85,16 +106,16 @@ export class SourcesController {
 
     const source = await this.prisma.$transaction(async (tx) => {
       const credential =
-        input.type === 's3' && input.credential
+        input.type !== 'upload' && input.credential
           ? await tx.connectorCredential.create({
               data: {
                 organizationId: project.organizationId,
-                provider: 's3',
+                provider: input.type,
                 encryptedSecret: this.cipher.encrypt(JSON.stringify(input.credential)),
               },
             })
           : null;
-      const scheduleMinutes = input.type === 's3' ? (input.schedule_minutes ?? null) : null;
+      const scheduleMinutes = input.type === 'upload' ? null : (input.schedule_minutes ?? null);
       const sourceId = randomUUID();
       // Uploaded files live in the platform bucket under a per-source prefix; the worker syncs them like any S3 source.
       const uploadConfig = {
@@ -108,9 +129,9 @@ export class SourcesController {
           id: sourceId,
           organizationId: project.organizationId,
           projectId: project.id,
-          type: input.type === 's3' ? 'S3' : 'UPLOAD',
+          type: input.type === 's3' ? 'S3' : input.type === 'postgres' ? 'POSTGRES' : 'UPLOAD',
           name: input.name,
-          config: input.type === 's3' ? input.config : uploadConfig,
+          config: input.type === 'upload' ? uploadConfig : input.config,
           credentialId: credential?.id,
           pipelines: {
             create: {
