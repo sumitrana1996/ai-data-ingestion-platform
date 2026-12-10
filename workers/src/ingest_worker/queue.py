@@ -148,6 +148,23 @@ class JobQueue:
             {"version": version},
         )
 
+    def document_quota_reached(self, job: ClaimedJob, default_limit: int) -> tuple[int, int] | None:
+        """Returns (limit, used) when the organization's index is full, else None.
+
+        The limit is the organization's own override if it has one, else `default_limit`; 0 means unlimited.
+        """
+        row = self.conn.execute(
+            "SELECT max_documents FROM organization_quotas WHERE organization_id = %s", (job.organization_id,)
+        ).fetchone()
+        limit = default_limit if row is None or row[0] is None else int(row[0])
+        if limit == 0:
+            return None
+        used = self.conn.execute(
+            "SELECT count(*) FROM documents WHERE organization_id = %s AND status = 'ACTIVE'", (job.organization_id,)
+        ).fetchone()
+        count = int(used[0]) if used else 0
+        return (limit, count) if count >= limit else None
+
     def set_stage(self, job: ClaimedJob, stage: str, counters: dict[str, int] | None = None) -> None:
         if stage not in STAGES:
             raise ValueError(f"Unknown stage {stage}")

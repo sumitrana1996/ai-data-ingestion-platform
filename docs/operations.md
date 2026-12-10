@@ -23,6 +23,30 @@ Postgres holds everything that matters: tenants, sources, encrypted credentials,
 
 Rate limit counters live in Redis when `REDIS_URL` is set (docker compose sets it), so every API instance shares one limit per caller and route. Without `REDIS_URL` they are per API process, and with several instances the real limit is higher by the instance count. Redis only holds short-lived counters (each key expires after the one-minute window), so it needs no persistence or backups. If Redis is slow or unreachable the API keeps serving and counts in memory per instance, logging a warning at most every 30 seconds; it never rejects requests because Redis is down. For AWS use ElastiCache for Redis (a `redis://` or `rediss://` URL).
 
+## Per-organization quotas
+
+Four limits apply to every organization, all unlimited by default:
+
+| Limit | Default setting | Enforced |
+| --- | --- | --- |
+| Projects | `QUOTA_MAX_PROJECTS` | API, when creating a project |
+| Sources | `QUOTA_MAX_SOURCES` | API, when creating a source |
+| Indexed documents | `QUOTA_MAX_DOCUMENTS` (API and worker) | API, when starting a manual sync or retry; worker, when a job starts |
+| Searches per calendar month (UTC) | `QUOTA_MAX_SEARCHES_PER_MONTH` | API, on every search |
+
+`0` means unlimited. To give one organization different limits, insert or update a row in `organization_quotas`; a `NULL` column uses the default and `0` means unlimited for that organization:
+
+```sql
+INSERT INTO organization_quotas (organization_id, max_documents, max_searches_per_month)
+VALUES ('<organization uuid>', 50000, 0)
+ON CONFLICT (organization_id) DO UPDATE
+SET max_documents = EXCLUDED.max_documents, max_searches_per_month = EXCLUDED.max_searches_per_month, updated_at = now();
+```
+
+Changes take effect on the next request or job; nothing needs a restart. Reaching a limit answers `403` with code `quota_exceeded` and `details` of `{quota, limit, used}`. `GET /v1/quotas` (scope `usage:read`) shows an organization's limits and current usage.
+
+The document limit is checked when a job starts, so a single sync that begins just under the limit can finish somewhat over it. A full index also stops syncs that would only update or remove documents, so free space by deleting documents or sources, or raise the limit. Set `QUOTA_MAX_DOCUMENTS` the same on the API and the worker. Searches over the monthly limit are refused rather than billed, and the count is the number of `searches` usage records this month.
+
 ## Postgres connector safety
 
 Customers choose the database address, so the worker treats it as untrusted: the connection is read-only with a statement timeout, TLS is required, the host must resolve to public addresses only (so a source cannot reach your VPC, metadata endpoint or database), and identifiers are validated and quoted. `ALLOW_PRIVATE_HOSTS=true` disables the address check and is for local development only. Never set it in staging or production.
@@ -41,4 +65,4 @@ Limitations: JSON responses only, GET only, no OAuth flows, and no incremental s
 
 ## Not yet in place
 
-Dashboards and alarms (queue depth, job failure rate, p95 search latency), per-organization quotas, and automatic secret rotation.
+Dashboards and alarms (queue depth, job failure rate, p95 search latency), and automatic secret rotation.

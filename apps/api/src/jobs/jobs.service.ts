@@ -1,3 +1,4 @@
+import { QuotaService } from '../quotas/quota.service.js';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Principal } from '../auth/principal.js';
@@ -32,6 +33,7 @@ export class JobsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly quotas: QuotaService,
   ) {}
 
   /**
@@ -48,6 +50,10 @@ export class JobsService {
     trigger: JobTrigger,
     clientKey: string | undefined,
   ): Promise<{ job: IngestionJob; created: boolean }> {
+    // A full index blocks new manual syncs. Test runs never index, and scheduled runs are checked by the worker.
+    if (trigger === 'MANUAL' || trigger === 'RETRY') {
+      await this.quotas.assert(principal.organizationId, 'documents');
+    }
     // Namespaced by organization so one tenant's key can never match another's job.
     const idempotencyKey = `${principal.organizationId}:${clientKey ?? randomUUID()}`;
     if (clientKey) {

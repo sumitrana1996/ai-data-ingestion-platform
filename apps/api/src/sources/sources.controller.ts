@@ -1,3 +1,4 @@
+import { QuotaService } from '../quotas/quota.service.js';
 import { Body, Controller, Get, Headers, Inject, Param, Post, Query, Res } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
@@ -239,6 +240,7 @@ export class SourcesController {
     private readonly jobs: JobsService,
     private readonly audit: AuditService,
     private readonly storage: ObjectStorage,
+    private readonly quotas: QuotaService,
     @Inject(APP_CONFIG) private readonly appConfig: AppConfig,
   ) {}
 
@@ -247,6 +249,7 @@ export class SourcesController {
   async create(@CurrentPrincipal() principal: Principal, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const input = parse(createBody, body);
     const project = await this.access.resolve(principal, input.project_id);
+    await this.quotas.assert(project.organizationId, 'sources');
 
     const source = await this.prisma.$transaction(async (tx) => {
       const credential =

@@ -1,3 +1,4 @@
+import { QuotaService } from '../quotas/quota.service.js';
 import { RateLimit } from '../common/rate-limit.js';
 import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
@@ -29,6 +30,7 @@ export class SearchController {
     private readonly access: ProjectAccess,
     private readonly search: SearchService,
     private readonly prisma: PrismaService,
+    private readonly quotas: QuotaService,
   ) {}
 
   @RateLimit(120)
@@ -38,6 +40,7 @@ export class SearchController {
   async query(@CurrentPrincipal() principal: Principal, @Body() raw: unknown, @Req() req: Request) {
     const input = parse(body, raw);
     const project = await this.access.resolve(principal, input.project_id);
+    await this.quotas.assert(project.organizationId, 'searches_per_month');
     const results = await this.search.search({
       organizationId: project.organizationId,
       projectId: project.id,

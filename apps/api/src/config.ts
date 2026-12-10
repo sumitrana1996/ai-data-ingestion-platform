@@ -21,6 +21,11 @@ const schema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   /** Shared rate limit counters across API instances. Leave empty to count in each process's memory. */
   REDIS_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  /** Default limits for every organization. 0 means unlimited. Override one organization in organization_quotas. */
+  QUOTA_MAX_PROJECTS: z.coerce.number().int().min(0).default(0),
+  QUOTA_MAX_SOURCES: z.coerce.number().int().min(0).default(0),
+  QUOTA_MAX_DOCUMENTS: z.coerce.number().int().min(0).default(0),
+  QUOTA_MAX_SEARCHES_PER_MONTH: z.coerce.number().int().min(0).default(0),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(600),
   MAX_FILE_MB: z.coerce.number().int().min(1).max(2048).default(100),
   CLERK_AUTHORIZED_PARTIES: z

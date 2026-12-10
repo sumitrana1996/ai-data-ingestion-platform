@@ -14,6 +14,8 @@ import { ObjectStorage, S3ObjectStorage } from './storage/object-storage.js';
 import { SearchController } from './search/search.controller.js';
 import { SearchService } from './search/search.service.js';
 import { UsageController } from './usage/usage.controller.js';
+import { QuotaService } from './quotas/quota.service.js';
+import { QuotasController } from './quotas/quotas.controller.js';
 import { UploadsController } from './sources/uploads.controller.js';
 import { CredentialsCipher } from './crypto/credentials-cipher.js';
 import { HealthController } from './health/health.controller.js';
@@ -43,6 +45,7 @@ export class AppModule implements NestModule {
         DocumentsController,
         SearchController,
         UsageController,
+        QuotasController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -58,6 +61,7 @@ export class AppModule implements NestModule {
         CredentialsCipher,
         ProjectAccess,
         JobsService,
+        QuotaService,
       ],
     };
   }
