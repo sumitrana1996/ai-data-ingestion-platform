@@ -38,6 +38,7 @@ enum SourceType {
   REST
   MYSQL
   NOTION
+  CONFLUENCE
 
   @@map("source_type")
 }

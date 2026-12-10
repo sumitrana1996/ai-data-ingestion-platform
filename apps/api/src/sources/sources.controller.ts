@@ -98,6 +98,20 @@ const createBody = z.discriminatedUnion('type', [
     schedule_minutes: schedule,
   }),
   z.object({
+    type: z.literal('confluence'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    /** The Confluence Cloud site address, for example https://acme.atlassian.net/wiki. */
+    config: z.object({
+      base_url: z.string().url().max(500),
+      space_keys: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+      max_pages: z.number().int().min(1).max(50_000).optional(),
+    }),
+    /** The account email and an API token from id.atlassian.com. */
+    credential: z.object({ email: z.string().email().max(320), api_token: z.string().min(8).max(500) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
     type: z.literal('rest'),
     project_id: uuid.optional(),
     name: z.string().trim().min(1).max(100),
@@ -144,7 +158,7 @@ const createBody = z.discriminatedUnion('type', [
   }),
 ]);
 
-const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION' } as const;
+const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE' } as const;
 
 const listQuery = z.object({ project_id: uuid.optional() });
 
