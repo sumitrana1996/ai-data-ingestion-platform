@@ -109,3 +109,7 @@ Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for produc
 ## Postgres source
 
 `POST /v1/sources` with `type: "postgres"`, a `config` (`host`, `port`, `database`, `schema`, `table`, `id_column`, `text_columns`, optional `title_column`, `sslmode`) and a `credential` (`username`, `password`) indexes each row of a table as one document. The password is encrypted at rest and never returned. See [docs/operations.md](docs/operations.md) for the safety rules, limits, backups and load testing.
+
+## REST API source
+
+`POST /v1/sources` with `type: "rest"` indexes each record of a JSON API as one document. `config`: `url` (https), `items_path` (dotted path to the list, empty if the response is the list), `id_field`, `text_fields`, optional `title_field`, `params`, and `pagination` (`{"type":"none"}`, `{"type":"page","size_param":"per_page","size":50}` or `{"type":"cursor","next_cursor_path":"meta.next"}`). The optional `credential` is `{"type":"bearer","token":...}`, `{"type":"header","name":...,"value":...}` or `{"type":"basic","username":...,"password":...}`; it is encrypted at rest and never returned. Records that disappear from the API are removed from search on the next sync.

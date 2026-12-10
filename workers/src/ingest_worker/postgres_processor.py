@@ -15,9 +15,7 @@ cost), indexes the rest, and removes documents for rows that no longer exist.
 
 from __future__ import annotations
 
-import hashlib
 import ipaddress
-import json
 import re
 import socket
 from dataclasses import dataclass
@@ -26,15 +24,12 @@ from typing import Any
 import psycopg
 import structlog
 from psycopg import sql
-from psycopg_pool import ConnectionPool
 
-from .chunking import Block, chunk_blocks
-from .crypto import decrypt_secret
-from .embeddings import Embedder, batched
 from .errors import AuthError, ConfigError, TransientError
 from .indexer import Indexer, Scope
 from .processing import Counters, StageReporter
 from .queue import ClaimedJob
+from .row_sync import RowSyncBase, render_record
 
 log = structlog.get_logger()
 
@@ -142,34 +137,15 @@ def map_db_error(err: Exception) -> Exception:
     return err
 
 
-def render_row(title: str, columns: list[tuple[str, str | None]]) -> list[Block]:
-    """A heading with the title, then one paragraph per non-empty text column."""
-    blocks = [Block(title, kind="heading", level=1)]
-    for name, value in columns:
-        if value and value.strip():
-            blocks.append(Block(f"{name}: {value.strip()}"))
-    return blocks if len(blocks) > 1 else []
+render_row = render_record
 
 
-class PostgresProcessor:
-    def __init__(
-        self,
-        pool: ConnectionPool[Any],
-        embedder: Embedder,
-        *,
-        encryption_key: str = "",
-        allow_private_hosts: bool = False,
-    ) -> None:
-        self.pool = pool
-        self.embedder = embedder
-        self.encryption_key = encryption_key
-        self.allow_private_hosts = allow_private_hosts
-
+class PostgresProcessor(RowSyncBase):
     def run(self, job: ClaimedJob, report: StageReporter) -> Counters:
         config = PostgresConfig.parse(job.source_config, allow_insecure=self.allow_private_hosts)
         scope = Scope(job.organization_id, job.project_id, job.source_id)
         counters: Counters = {"discovered": 0, "skipped": 0, "indexed": 0, "deleted": 0, "failed": 0, "chunks": 0}
-        credential = self._credential(job)
+        credential = self._db_credential(job)
         address = resolve_public_address(config.host, config.port, allow_private=self.allow_private_hosts)
 
         seen: set[str] = set()
@@ -191,7 +167,7 @@ class PostgresProcessor:
                             counters["skipped"] += 1
                             continue
                         seen.add(row_id)
-                        self._index_row(indexer, scope, known, counters, row_id, blocks)
+                        self.index_row(indexer, scope, known, counters, row_id, blocks)
                         if counters["discovered"] % 100 == 0:
                             report("NORMALIZING", counters)  # also notices cancellation
             except psycopg.Error as err:
@@ -202,42 +178,10 @@ class PostgresProcessor:
             for external_id in indexer.active_external_ids(scope) - seen:
                 if indexer.delete_document(scope, external_id):
                     counters["deleted"] += 1
-            self._record_progress(index_conn, job, config, counters)
+            self.record_progress(
+                index_conn, job, f"{config.schema}.{config.table}", {"rows": counters["discovered"]}, counters
+            )
         return counters
-
-    def _index_row(
-        self,
-        indexer: Indexer,
-        scope: Scope,
-        known: dict[str, dict[str, Any]],
-        counters: Counters,
-        row_id: str,
-        blocks: list[Block],
-    ) -> None:
-        text = "\n".join(b.text for b in blocks)
-        content_hash = hashlib.sha256(text.encode()).hexdigest()
-        version = {"hash": content_hash, "model_id": self.embedder.model_id}
-        previous = known.get(row_id)
-        if previous and previous.get("hash") == content_hash and previous.get("model_id") == self.embedder.model_id:
-            counters["skipped"] += 1
-            return
-        chunks = chunk_blocks(blocks)
-        vectors: list[list[float]] = []
-        for batch in batched([c.text for c in chunks], EMBED_BATCH):
-            vectors.extend(self.embedder.embed(batch))
-        indexer.index_document(
-            scope,
-            row_id,
-            title=blocks[0].text,
-            mime_type="text/plain",
-            content_hash=content_hash,
-            source_version=version,
-            chunks=chunks,
-            vectors=vectors,
-            model_id=self.embedder.model_id,
-        )
-        counters["indexed"] += 1
-        counters["chunks"] += len(chunks)
 
     def _connect(self, config: PostgresConfig, credential: dict[str, str], address: str) -> psycopg.Connection[Any]:
         try:
@@ -279,50 +223,9 @@ class PostgresProcessor:
                 label = (row_title or "").strip() or f"{config.table} {row_id}"
                 yield row_id, label, list(zip(config.text_columns, values, strict=True))
 
-    def _credential(self, job: ClaimedJob) -> dict[str, str]:
-        if not job.credential_id:
-            raise AuthError("This source has no database credentials", code="credential_missing")
-        if not self.encryption_key:
-            raise ConfigError("CREDENTIALS_ENCRYPTION_KEY is not set on the worker", code="encryption_key_missing")
-        with self.pool.connection() as conn:
-            row = conn.execute(
-                "SELECT encrypted_secret FROM connector_credentials WHERE id = %s AND organization_id = %s",
-                (job.credential_id, job.organization_id),
-            ).fetchone()
-        if row is None:
-            raise AuthError("The source's credentials no longer exist", code="credential_missing")
+    def _db_credential(self, job: ClaimedJob) -> dict[str, str]:
+        secret = self.load_credential(job, required=True)
         try:
-            secret = json.loads(decrypt_secret(row[0], self.encryption_key))
             return {"username": secret["username"], "password": secret["password"]}
-        except Exception as err:
-            raise ConfigError("Stored credentials could not be decrypted", code="credential_unreadable") from err
-
-    def _record_progress(self, conn: Any, job: ClaimedJob, config: PostgresConfig, counters: Counters) -> None:
-        with conn.transaction():
-            conn.execute(
-                """
-                INSERT INTO source_sync_states
-                    (id, organization_id, source_id, resource_key, checkpoint, last_success_at, updated_at)
-                VALUES (gen_random_uuid(), %s, %s, %s, %s::jsonb, now(), now())
-                ON CONFLICT (source_id, resource_key)
-                DO UPDATE SET checkpoint = EXCLUDED.checkpoint, last_success_at = now(), updated_at = now()
-                """,
-                (
-                    job.organization_id,
-                    job.source_id,
-                    f"{config.schema}.{config.table}",
-                    json.dumps({"rows": counters["discovered"]}),
-                ),
-            )
-            for metric, quantity in (
-                ("documents_indexed", counters["indexed"]),
-                ("chunks_indexed", counters["chunks"]),
-            ):
-                if quantity:
-                    conn.execute(
-                        """
-                        INSERT INTO usage_records (id, organization_id, project_id, metric, quantity, idempotency_key)
-                        VALUES (gen_random_uuid(), %s, %s, %s, %s, %s) ON CONFLICT (idempotency_key) DO NOTHING
-                        """,
-                        (job.organization_id, job.project_id, metric, quantity, f"{job.id}:{metric}"),
-                    )
+        except KeyError as err:
+            raise ConfigError("Stored credentials are incomplete", code="credential_unreadable") from err
