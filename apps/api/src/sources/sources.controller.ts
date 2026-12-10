@@ -112,6 +112,22 @@ const createBody = z.discriminatedUnion('type', [
     schedule_minutes: schedule,
   }),
   z.object({
+    type: z.literal('google_drive'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    /** The folder to index; share it with the service account's email address. */
+    config: z.object({
+      folder_id: z.string().regex(/^[A-Za-z0-9_-]{5,100}$/),
+      max_files: z.number().int().min(1).max(50_000).optional(),
+    }),
+    /** Only the two fields we use from a service account key file; its other fields are not stored. */
+    credential: z.object({
+      client_email: z.string().email().max(320),
+      private_key: z.string().min(100).max(10_000).includes('PRIVATE KEY'),
+    }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
     type: z.literal('rest'),
     project_id: uuid.optional(),
     name: z.string().trim().min(1).max(100),
@@ -158,7 +174,7 @@ const createBody = z.discriminatedUnion('type', [
   }),
 ]);
 
-const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE' } as const;
+const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE', google_drive: 'GOOGLE_DRIVE' } as const;
 
 const listQuery = z.object({ project_id: uuid.optional() });
 

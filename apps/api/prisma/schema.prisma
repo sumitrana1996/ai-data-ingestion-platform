@@ -39,6 +39,7 @@ enum SourceType {
   MYSQL
   NOTION
   CONFLUENCE
+  GOOGLE_DRIVE
 
   @@map("source_type")
 }

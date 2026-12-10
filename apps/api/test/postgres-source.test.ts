@@ -199,3 +199,37 @@ describe('confluence sources', () => {
     expect(res.body.error.code).toBe('validation_error');
   });
 });
+
+describe('google drive sources', () => {
+  const config = { folder_id: '1AbCdEfGhIjKl' };
+  const privateKey = `-----BEGIN PRIVATE KEY-----\n${'A'.repeat(120)}\n-----END PRIVATE KEY-----\n`;
+  const cred = { client_email: 'bot@proj.iam.gserviceaccount.com', private_key: privateKey };
+
+  it('creates a source with an encrypted key and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'google_drive', project_id: project.id, name: 'Drive', config, credential: cred })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'google_drive', has_credential: true, config });
+    expect(JSON.stringify(res.body)).not.toContain('AAAAAAAAAA');
+  });
+
+  it.each([
+    [{ config: {} }],
+    [{ config: { folder_id: "x'; drop" } }],
+    [{ config: { folder_id: 'ab' } }],
+    [{ credential: { client_email: 'nope', private_key: privateKey } }],
+    [{ credential: { client_email: 'bot@proj.iam.gserviceaccount.com', private_key: 'x'.repeat(200) } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'google_drive', project_id: project.id, name: 'Drive', config, credential: cred, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+});
