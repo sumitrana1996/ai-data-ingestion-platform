@@ -21,7 +21,7 @@ Postgres holds everything that matters: tenants, sources, encrypted credentials,
 | Postgres query time | 60 s | code |
 | REST pages / records / response size | 200 / 100,000 / 10 MB | source `max_pages`, `max_items`, code |
 
-Rate limit counters are per API process. With several instances the real limit is higher by the instance count; use a shared store (Redis) if exact limits matter.
+Rate limit counters live in Redis when `REDIS_URL` is set (docker compose sets it), so every API instance shares one limit per caller and route. Without `REDIS_URL` they are per API process, and with several instances the real limit is higher by the instance count. Redis only holds short-lived counters (each key expires after the one-minute window), so it needs no persistence or backups. If Redis is slow or unreachable the API keeps serving and counts in memory per instance, logging a warning at most every 30 seconds; it never rejects requests because Redis is down. For AWS use ElastiCache for Redis (a `redis://` or `rediss://` URL).
 
 ## Postgres connector safety
 
@@ -41,4 +41,4 @@ Limitations: JSON responses only, GET only, no OAuth flows, and no incremental s
 
 ## Not yet in place
 
-Dashboards and alarms (queue depth, job failure rate, p95 search latency), Redis-backed rate limits, per-organization quotas, and automatic secret rotation.
+Dashboards and alarms (queue depth, job failure rate, p95 search latency), per-organization quotas, and automatic secret rotation.
