@@ -279,6 +279,7 @@ model IngestionJob {
   @@index([organizationId, projectId, createdAt])
   @@index([pipelineId, createdAt])
   @@index([status, runAfter])
+  @@index([finishedAt])
   @@map("ingestion_jobs")
 }
 

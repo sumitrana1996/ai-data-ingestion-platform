@@ -1,0 +1,76 @@
+# Prometheus alert rules for the ingestion platform. Load with `rule_files:` in prometheus.yml (see README.md here).
+# Metric names come from the API's /metrics endpoint; a test keeps these rules in step with it.
+groups:
+  - name: ingest-jobs
+    rules:
+      - alert: IngestQueueBacklog
+        expr: ingest_oldest_queued_job_age_seconds > 600
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Jobs have waited over 10 minutes to start
+          description: The longest-waiting ready job has waited {{ $value | humanizeDuration }}. Workers are busy or too few; add workers or raise WORKER_CONCURRENCY.
+      - alert: IngestQueueStuck
+        expr: ingest_oldest_queued_job_age_seconds > 3600
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Jobs have waited over an hour to start
+          description: Nothing is picking up jobs. Check that workers are running and can reach the database.
+      - alert: IngestWorkersDown
+        expr: ingest_jobs_stale_leases > 0
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: Jobs are in progress but no worker is renewing them
+          description: "{{ $value }} job(s) have an expired lease for 10 minutes. Workers crashed or stopped; another worker takes the job over once one is running."
+      - alert: IngestJobFailureRate
+        expr: |
+          ingest_jobs_finished_last_hour{status="FAILED"} / clamp_min(sum(ingest_jobs_finished_last_hour), 1) > 0.5
+          and sum(ingest_jobs_finished_last_hour) >= 5
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: More than half of the jobs finishing in the last hour failed
+          description: Look at recent failed jobs (GET /v1/jobs) for the error code; a shared cause such as an expired API key or an unreachable service is likely.
+      - alert: IngestSourcesPaused
+        expr: ingest_sources_paused > 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} source(s) are paused after their credentials stopped working"
+          description: Customers need to update the credentials of the paused sources before their scheduled syncs resume.
+  - name: ingest-api
+    rules:
+      - alert: IngestApiDown
+        expr: up{job="ingest-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Prometheus cannot scrape the API
+          description: The API instance {{ $labels.instance }} is down or the metrics token is wrong.
+      - alert: IngestApiErrorRate
+        expr: |
+          sum(rate(ingest_http_request_duration_seconds_count{status_class="5xx"}[5m]))
+            / sum(rate(ingest_http_request_duration_seconds_count[5m])) > 0.05
+          and sum(rate(ingest_http_request_duration_seconds_count[5m])) > 0.1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 5% of API requests fail with a server error
+          description: Check the API logs by request id and the database health.
+      - alert: IngestSearchLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(ingest_http_request_duration_seconds_bucket{route="/v1/search"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Search p95 latency is over 1 second
+          description: p95 is {{ $value | humanizeDuration }}. Run scripts/load-search.mjs against the same index to compare, and check database CPU and the vector index.
+      - alert: IngestMetricsDatabaseErrors
+        expr: increase(ingest_metrics_collect_errors_total[10m]) > 0
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: The API cannot read the database
+          description: Queue and job metrics are stale while this fires. Check database connectivity and capacity.

@@ -1,0 +1,10 @@
+# Add to the scrape_configs of prometheus.yml. The token is the API's METRICS_TOKEN.
+scrape_configs:
+  - job_name: ingest-api
+    metrics_path: /metrics
+    scrape_interval: 30s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/ingest-metrics-token
+    static_configs:
+      - targets: ["api.internal:3000"]   # one entry per API instance, or use your service discovery

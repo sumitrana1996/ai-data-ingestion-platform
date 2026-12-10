@@ -26,6 +26,8 @@ const schema = z.object({
   QUOTA_MAX_SOURCES: z.coerce.number().int().min(0).default(0),
   QUOTA_MAX_DOCUMENTS: z.coerce.number().int().min(0).default(0),
   QUOTA_MAX_SEARCHES_PER_MONTH: z.coerce.number().int().min(0).default(0),
+  /** Bearer token Prometheus presents to GET /metrics. Leave empty to disable the endpoint. */
+  METRICS_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(16).optional()),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(600),
   MAX_FILE_MB: z.coerce.number().int().min(1).max(2048).default(100),
   CLERK_AUTHORIZED_PARTIES: z

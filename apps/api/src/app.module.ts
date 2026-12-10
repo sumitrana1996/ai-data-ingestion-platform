@@ -14,6 +14,9 @@ import { ObjectStorage, S3ObjectStorage } from './storage/object-storage.js';
 import { SearchController } from './search/search.controller.js';
 import { SearchService } from './search/search.service.js';
 import { UsageController } from './usage/usage.controller.js';
+import { MetricsController } from './metrics/metrics.controller.js';
+import { requestTimer } from './metrics/metrics.middleware.js';
+import { MetricsService } from './metrics/metrics.service.js';
 import { QuotaService } from './quotas/quota.service.js';
 import { QuotasController } from './quotas/quotas.controller.js';
 import { UploadsController } from './sources/uploads.controller.js';
@@ -46,6 +49,7 @@ export class AppModule implements NestModule {
         SearchController,
         UsageController,
         QuotasController,
+        MetricsController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -62,11 +66,14 @@ export class AppModule implements NestModule {
         ProjectAccess,
         JobsService,
         QuotaService,
+        MetricsService,
       ],
     };
   }
 
+  constructor(private readonly metrics: MetricsService) {}
+
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(requestId).forRoutes('*');
+    consumer.apply(requestId, requestTimer(this.metrics)).forRoutes('*');
   }
 }
