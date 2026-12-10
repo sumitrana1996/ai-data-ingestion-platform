@@ -62,7 +62,56 @@ export const APP_SOURCES: AppSource[] = [
       };
     },
   },
+  {
+    type: 'slack',
+    label: 'Slack',
+    help: 'Create a Slack app with the scopes channels:read, channels:history (add groups:read and groups:history for private channels, users:read for names), install it, invite the bot to the channels to index, and paste its bot token. Each channel and day becomes one searchable document.',
+    fields: [
+      { key: 'token', label: 'Bot token', placeholder: 'xoxb-…', secret: true },
+      { key: 'channels', label: 'Channel ids', placeholder: 'C0123ABCD, C0456EFGH', optional: true },
+      { key: 'days', label: 'Days of history', placeholder: '30', optional: true },
+    ],
+    check: (v) => {
+      const days = (v.days ?? '').trim();
+      return days !== '' && !(Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 365)
+        ? 'Days of history must be a whole number from 1 to 365'
+        : null;
+    },
+    build: (v) => {
+      const channels = splitList(v.channels);
+      const days = (v.days ?? '').trim();
+      return {
+        config: { ...(channels.length ? { channel_ids: channels } : {}), ...(days ? { days: Number(days) } : {}) },
+        credential: { token: (v.token ?? '').trim() },
+      };
+    },
+  },
+  {
+    type: 'github',
+    label: 'GitHub',
+    help: 'Use a personal access token with read access to Contents, Issues and Pull requests on the repositories. Documentation files (Markdown and text) and issues and pull requests with their comments are indexed.',
+    fields: [
+      { key: 'repos', label: 'Repositories', placeholder: 'owner/name, owner/other' },
+      { key: 'token', label: 'Access token', placeholder: 'ghp_… or github_pat_…', secret: true },
+      { key: 'api_url', label: 'API address', placeholder: 'https://github.example.com/api/v3 (Enterprise only)', optional: true },
+    ],
+    check: (v) => {
+      const bad = splitList(v.repos).filter((r) => !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r));
+      return bad.length ? `Repositories must look like owner/name (${bad[0]})` : null;
+    },
+    build: (v) => {
+      const api = (v.api_url ?? '').trim();
+      return {
+        config: { repos: splitList(v.repos), ...(api ? { api_url: api } : {}) },
+        credential: { token: (v.token ?? '').trim() },
+      };
+    },
+  },
 ];
+
+export function splitList(text: string | undefined): string[] {
+  return (text ?? '').split(/[\s,]+/).filter(Boolean);
+}
 
 export function driveFolderId(input: string): string {
   const text = input.trim();

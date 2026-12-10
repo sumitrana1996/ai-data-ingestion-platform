@@ -40,6 +40,8 @@ enum SourceType {
   NOTION
   CONFLUENCE
   GOOGLE_DRIVE
+  SLACK
+  GITHUB
 
   @@map("source_type")
 }

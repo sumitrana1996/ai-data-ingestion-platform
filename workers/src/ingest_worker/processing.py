@@ -65,11 +65,13 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
     from .confluence_processor import ConfluenceProcessor
     from .drive_processor import DriveProcessor
     from .embeddings import Embedder, FakeEmbedder, OpenAIEmbedder
+    from .github_processor import GithubProcessor
     from .mysql_processor import MysqlProcessor
     from .notion_processor import NotionProcessor
     from .postgres_processor import PostgresProcessor
     from .rest_processor import RestProcessor
     from .s3_processor import S3Processor
+    from .slack_processor import SlackProcessor
 
     embedder: Embedder
     if settings.embeddings_provider == "fake":
@@ -125,6 +127,20 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
         allow_private_hosts=settings.allow_private_hosts,
     )
 
+    slack = SlackProcessor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        allow_private_hosts=settings.allow_private_hosts,
+    )
+
+    github = GithubProcessor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        allow_private_hosts=settings.allow_private_hosts,
+    )
+
     def factory(job: ClaimedJob) -> Processor:
         if job.source_type in ("S3", "UPLOAD"):
             return s3
@@ -136,6 +152,10 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
             return confluence
         if job.source_type == "GOOGLE_DRIVE":
             return drive
+        if job.source_type == "SLACK":
+            return slack
+        if job.source_type == "GITHUB":
+            return github
         if job.source_type == "MYSQL":
             return mysql
         if job.source_type == "REST":
