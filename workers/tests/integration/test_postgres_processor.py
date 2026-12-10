@@ -215,3 +215,45 @@ def test_private_hosts_are_refused_unless_allowed(env: Env, source_table: Any) -
     with pytest.raises(ConfigError) as exc:
         strict.run(job, lambda _s, _c=None: None)
     assert exc.value.code == "db_host_not_allowed"
+
+
+def test_connection_test_reports_sample_and_estimate(env: Env, source_table: Any) -> None:
+    insert(source_table, [(1, "A", "alpha", None), (2, "B", "beta", None)])
+    source_table.execute("ANALYZE kb_articles")
+    job = ClaimedJob(
+        id=str(uuid.uuid4()),
+        organization_id=env.ids["org"],
+        project_id=env.ids["project"],
+        pipeline_id=env.ids["pipeline"],
+        attempts=1,
+        max_attempts=5,
+        trigger="TEST",
+        source_id=env.ids["source"],
+        source_type="POSTGRES",
+        source_config=env.config,
+        credential_id=env.credential_id,
+    )
+    result = env.processor.test(job)
+    assert result == {"ok": 1, "sample_rows": 2, "estimated_rows": 2, "over_row_limit": 0}
+    assert env.searchable() == {}  # nothing was indexed
+    over = env.processor.test(ClaimedJob(**{**job.__dict__, "source_config": {**env.config, "max_rows": 1}}))
+    assert over["over_row_limit"] == 1
+
+
+def test_connection_test_catches_a_wrong_column(env: Env) -> None:
+    job = ClaimedJob(
+        id=str(uuid.uuid4()),
+        organization_id=env.ids["org"],
+        project_id=env.ids["project"],
+        pipeline_id=env.ids["pipeline"],
+        attempts=1,
+        max_attempts=5,
+        trigger="TEST",
+        source_id=env.ids["source"],
+        source_type="POSTGRES",
+        source_config={**env.config, "text_columns": ["nope"]},
+        credential_id=env.credential_id,
+    )
+    with pytest.raises(ConfigError) as exc:
+        env.processor.test(job)
+    assert exc.value.code == "db_object_not_found"

@@ -113,3 +113,7 @@ Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for produc
 ## REST API source
 
 `POST /v1/sources` with `type: "rest"` indexes each record of a JSON API as one document. `config`: `url` (https), `items_path` (dotted path to the list, empty if the response is the list), `id_field`, `text_fields`, optional `title_field`, `params`, and `pagination` (`{"type":"none"}`, `{"type":"page","size_param":"per_page","size":50}` or `{"type":"cursor","next_cursor_path":"meta.next"}`). The optional `credential` is `{"type":"bearer","token":...}`, `{"type":"header","name":...,"value":...}` or `{"type":"basic","username":...,"password":...}`; it is encrypted at rest and never returned. Records that disappear from the API are removed from search on the next sync.
+
+## Testing a source
+
+`POST /v1/sources/:id/test` queues a connection test. The worker checks that the saved configuration reaches the source and can read it (S3: the bucket and prefix list; Postgres: the table and every configured column, with a row estimate; REST: the first page, the records path and the ID and text fields) without indexing anything. Poll `GET /v1/jobs/:id`: `SUCCEEDED` means it works and `counters` hold what was found; `FAILED` carries the reason in `error`. A failed test is final (no retries) and never pauses the source. The dashboard has a "Test connection" button on every connected source.

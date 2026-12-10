@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post } from '@/lib/api';
+import { describeTest, isFinished, type TestJob } from '@/lib/test-result';
 import { RestSourceForm } from './rest-source-form';
 
 interface Source {
@@ -19,6 +20,7 @@ interface Doc {
 }
 interface Job {
   id: string;
+  trigger: string;
   status: string;
   counters: Record<string, number>;
   error: { message?: string } | null;
@@ -43,7 +45,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
       const [s, d, j] = await Promise.all([
         api<{ data: Source[] }>(`/v1/sources${q}`),
         api<{ data: Doc[] }>(`/v1/documents${q}&limit=100`),
-        api<{ data: Job[] }>(`/v1/jobs${q}&limit=5`),
+        api<{ data: Job[] }>(`/v1/jobs${q}&limit=10`),
       ]);
       setSources(s.data);
       setDocs(d.data);
@@ -123,6 +125,25 @@ export function SourcesTab({ projectId }: { projectId: string }) {
 
   const syncNow = (id: string) => run(() => post(`/v1/sources/${id}/sync`));
 
+  const [tests, setTests] = useState<Record<string, { ok: boolean; text: string }>>({});
+  async function testSource(id: string) {
+    setTests((t) => ({ ...t, [id]: { ok: true, text: 'Testing…' } }));
+    try {
+      const started = await post<{ id: string }>(`/v1/sources/${id}/test`);
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const job = await api<TestJob & { id: string }>(`/v1/jobs/${started.id}`);
+        if (isFinished(job.status)) {
+          setTests((t) => ({ ...t, [id]: describeTest(job) }));
+          return;
+        }
+      }
+      setTests((t) => ({ ...t, [id]: { ok: false, text: 'The test is taking too long; try again shortly' } }));
+    } catch (e) {
+      setTests((t) => ({ ...t, [id]: { ok: false, text: (e as Error).message } }));
+    }
+  }
+
   const uploadSources = sources.filter((s) => s.type === 'upload');
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
 
@@ -182,7 +203,12 @@ export function SourcesTab({ projectId }: { projectId: string }) {
                 <tr key={s.id}>
                   <td>{s.name}</td>
                   <td className="muted">{s.type}</td>
-                  <td><button className="link" disabled={busy} onClick={() => void syncNow(s.id)}>Sync now</button></td>
+                  <td>
+                    <button className="link" disabled={busy} onClick={() => void syncNow(s.id)}>Sync now</button>
+                    {' · '}
+                    <button className="link" onClick={() => void testSource(s.id)}>Test connection</button>
+                    {tests[s.id] && <div className={tests[s.id]!.ok ? 'muted' : 'bad'} role="status">{tests[s.id]!.text}</div>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -192,11 +218,11 @@ export function SourcesTab({ projectId }: { projectId: string }) {
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Recent syncs</h3>
-        {jobs.length === 0 ? <p className="muted">Nothing yet.</p> : (
+        {jobs.filter((j) => j.trigger !== 'TEST').length === 0 ? <p className="muted">Nothing yet.</p> : (
           <table>
             <thead><tr><th>Started</th><th>Status</th><th>Result</th></tr></thead>
             <tbody>
-              {jobs.map((j) => (
+              {jobs.filter((j) => j.trigger !== 'TEST').map((j) => (
                 <tr key={j.id}>
                   <td>{new Date(j.created_at).toLocaleString()}</td>
                   <td><span className={`badge ${j.status === 'FAILED' ? 'bad' : j.status === 'SUCCEEDED' ? 'ok' : ''}`}>{j.status}</span></td>
