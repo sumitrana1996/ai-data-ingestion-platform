@@ -23,6 +23,24 @@ export const APP_SOURCES: AppSource[] = [
     fields: [{ key: 'token', label: 'Integration token', placeholder: 'secret_…', secret: true }],
     build: (v) => ({ config: {}, credential: { token: (v.token ?? '').trim() } }),
   },
+  {
+    type: 'confluence',
+    label: 'Confluence Cloud',
+    help: 'Use your site address (for example https://acme.atlassian.net/wiki), the email of an Atlassian account that can read the pages, and an API token from id.atlassian.com. Only pages that account can see are indexed.',
+    fields: [
+      { key: 'base_url', label: 'Site address', placeholder: 'https://acme.atlassian.net/wiki' },
+      { key: 'email', label: 'Account email', placeholder: 'you@example.com' },
+      { key: 'api_token', label: 'API token', placeholder: 'API token', secret: true },
+      { key: 'spaces', label: 'Space keys', placeholder: 'ENG, HR', optional: true },
+    ],
+    build: (v) => {
+      const spaces = (v.spaces ?? '').split(',').map((k) => k.trim()).filter(Boolean);
+      return {
+        config: { base_url: (v.base_url ?? '').trim(), ...(spaces.length ? { space_keys: spaces } : {}) },
+        credential: { email: (v.email ?? '').trim(), api_token: (v.api_token ?? '').trim() },
+      };
+    },
+  },
 ];
 
 export function isReady(app: AppSource, values: Record<string, string>): boolean {

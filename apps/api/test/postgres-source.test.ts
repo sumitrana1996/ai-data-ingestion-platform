@@ -166,3 +166,36 @@ describe('notion sources', () => {
     },
   );
 });
+
+describe('confluence sources', () => {
+  const good = { base_url: 'https://acme.atlassian.net/wiki', space_keys: ['ENG'] };
+  const cred = { email: 'bot@example.com', api_token: 'token-abcdefgh' };
+
+  it('creates a source with an encrypted token and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'confluence', project_id: project.id, name: 'Wiki', config: good, credential: cred })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'confluence', has_credential: true, config: good });
+    expect(JSON.stringify(res.body)).not.toContain('token-abcdefgh');
+  });
+
+  it.each([
+    [{ config: {} }],
+    [{ config: { base_url: 'not a url' } }],
+    [{ config: { ...good, space_keys: [''] } }],
+    [{ credential: { email: 'nope', api_token: 'token-abcdefgh' } }],
+    [{ credential: { email: 'bot@example.com', api_token: 'short' } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'confluence', project_id: project.id, name: 'Wiki', config: good, credential: cred, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+});

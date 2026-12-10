@@ -14,6 +14,18 @@ describe('app sources', () => {
       schedule_minutes: 1440,
     });
   });
+  it('builds a Confluence source and splits space keys', () => {
+    const values = { base_url: ' https://acme.atlassian.net/wiki ', email: 'a@b.co', api_token: 'tok', spaces: 'ENG, HR,, ' };
+    expect(buildAppSource(byType('confluence'), 'p1', 'Wiki', values)).toMatchObject({
+      type: 'confluence',
+      config: { base_url: 'https://acme.atlassian.net/wiki', space_keys: ['ENG', 'HR'] },
+      credential: { email: 'a@b.co', api_token: 'tok' },
+    });
+    const noSpaces = buildAppSource(byType('confluence'), 'p1', 'Wiki', { ...values, spaces: '' });
+    expect(noSpaces.config).toEqual({ base_url: 'https://acme.atlassian.net/wiki' });
+    expect(isReady(byType('confluence'), { ...values, spaces: '' })).toBe(true);
+    expect(isReady(byType('confluence'), { ...values, email: '' })).toBe(false);
+  });
   it('is ready only when every required field is filled', () => {
     expect(isReady(byType('notion'), { token: '' })).toBe(false);
     expect(isReady(byType('notion'), { token: '  ' })).toBe(false);

@@ -129,3 +129,7 @@ Every source records the connector version it was created with (`connector_versi
 ## Notion source
 
 `POST /v1/sources` with `type: "notion"`, an optional `config` (`max_pages`, default 5000) and a `credential` (`token`, an internal integration token) indexes every page shared with the integration. Create the integration at notion.so/my-integrations, then share the pages (or a parent page) with it. Each run lists the shared pages, skips pages whose `last_edited_time` has not changed, reads the rest block by block (headings, paragraphs, lists, to-dos, toggles, quotes, callouts, code; nesting up to 5 levels) and removes pages that are no longer shared or are archived. Exceeding `max_pages` fails the run rather than truncating, so a partial read never deletes data. Requests are paced to Notion's rate limit.
+
+## Confluence source
+
+`POST /v1/sources` with `type: "confluence"`, a `config` (`base_url` such as `https://acme.atlassian.net/wiki`, optional `space_keys`, optional `max_pages` default 5000) and a `credential` (`email`, `api_token` from id.atlassian.com) indexes the current pages the account can read. A run lists pages with their version numbers, skips pages whose version is unchanged, reads the body of the rest, and removes pages that are gone or no longer visible. The site address is checked like the REST source (https only, public addresses only, no redirects), nothing is ever written to Confluence, and exceeding `max_pages` fails the run so a partial read never deletes data.
