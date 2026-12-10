@@ -1,0 +1,1 @@
+ALTER TYPE job_trigger ADD VALUE IF NOT EXISTS 'TEST';

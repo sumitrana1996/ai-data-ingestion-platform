@@ -136,6 +136,15 @@ class S3Processor:
             self._record_progress(conn, job, config, counters)
         return counters
 
+    def test(self, job: ClaimedJob) -> Counters:
+        config = S3Config.parse(job.source_config)
+        client = self._client(job, config)
+        try:
+            page = client.list_objects_v2(Bucket=config.bucket, Prefix=config.prefix, MaxKeys=1)
+        except (ClientError, BotoCoreError) as err:
+            raise map_client_error(err) from err
+        return {"ok": 1, "has_objects": 1 if page.get("KeyCount", 0) > 0 else 0}
+
     def _client(self, job: ClaimedJob, config: S3Config) -> Any:
         kwargs: dict[str, Any] = {"region_name": config.region}
         if config.endpoint:

@@ -66,6 +66,7 @@ enum JobTrigger {
   MANUAL
   SCHEDULE
   RETRY
+  TEST
 
   @@map("job_trigger")
 }

@@ -73,6 +73,9 @@ export class JobsController {
     if (!(RETRYABLE_STATUSES as readonly string[]).includes(job.status)) {
       throw ApiError.conflict('job_not_retryable', `A ${job.status} job cannot be retried`);
     }
+    if (job.trigger === 'TEST') {
+      throw ApiError.conflict('job_not_retryable', 'A connection test cannot be retried; run the test again from the source');
+    }
     const pipeline = await this.prisma.pipeline.findUniqueOrThrow({ where: { id: job.pipelineId } });
     const result = await this.jobs.enqueue(principal, { ...pipeline, projectId: job.projectId }, 'RETRY', idempotencyKey);
     res.status(result.created ? 202 : 200);

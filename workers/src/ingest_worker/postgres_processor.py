@@ -183,6 +183,38 @@ class PostgresProcessor(RowSyncBase):
             )
         return counters
 
+    def test(self, job: ClaimedJob) -> Counters:
+        config = PostgresConfig.parse(job.source_config, allow_insecure=self.allow_private_hosts)
+        credential = self._db_credential(job)
+        address = resolve_public_address(config.host, config.port, allow_private=self.allow_private_hosts)
+        try:
+            with self._connect(config, credential, address) as conn:
+                # Selecting every configured column proves the table, columns and read permission all work.
+                sample = conn.execute(self._sample_query(config)).fetchall()
+                estimate = conn.execute(
+                    "SELECT c.reltuples::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                    " WHERE n.nspname = %s AND c.relname = %s",
+                    (config.schema, config.table),
+                ).fetchone()
+        except psycopg.Error as err:
+            raise map_db_error(err) from err
+        estimated = max(0, int(estimate[0])) if estimate else 0
+        return {
+            "ok": 1,
+            "sample_rows": len(sample),
+            "estimated_rows": estimated,
+            "over_row_limit": 1 if estimated > config.max_rows else 0,
+        }
+
+    @staticmethod
+    def _sample_query(config: PostgresConfig) -> sql.Composed:
+        columns = [config.id_column, *config.text_columns, *([config.title_column] if config.title_column else [])]
+        return sql.SQL("SELECT {cols} FROM {schema}.{table} LIMIT 5").format(
+            cols=sql.SQL(", ").join(sql.Identifier(c) for c in columns),
+            schema=sql.Identifier(config.schema),
+            table=sql.Identifier(config.table),
+        )
+
     def _connect(self, config: PostgresConfig, credential: dict[str, str], address: str) -> psycopg.Connection[Any]:
         try:
             return psycopg.connect(

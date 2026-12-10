@@ -302,3 +302,48 @@ def test_private_addresses_are_refused_unless_allowed(env: Env) -> None:
     with pytest.raises(ConfigError) as exc:
         strict.run(job, lambda _s, _c=None: None)
     assert exc.value.code == "host_not_allowed"
+
+
+def test_connection_test_samples_the_first_page_only(env: Env) -> None:
+    env.api.records = [rec(i) for i in range(1, 6)]
+    config = {**env.config, "pagination": {"type": "page", "size_param": "per_page", "size": 2}}
+    job = ClaimedJob(
+        id=str(uuid.uuid4()),
+        organization_id=env.ids["org"],
+        project_id=env.ids["project"],
+        pipeline_id=env.ids["pipeline"],
+        attempts=1,
+        max_attempts=5,
+        trigger="TEST",
+        source_id=env.ids["source"],
+        source_type="REST",
+        source_config=config,
+        credential_id=None,
+    )
+    assert env.processor.test(job) == {"ok": 1, "sample_records": 2, "records_with_id": 2, "records_with_text": 2}
+    assert len(env.api.requests) == 1
+    assert env.searchable() == {}
+
+
+@pytest.mark.parametrize(
+    ("patch", "code"),
+    [({"id_field": "missing"}, "id_field_not_found"), ({"text_fields": ["missing"]}, "text_fields_not_found")],
+)
+def test_connection_test_catches_wrong_field_names(env: Env, patch: dict[str, Any], code: str) -> None:
+    env.api.records = [rec(1)]
+    job = ClaimedJob(
+        id=str(uuid.uuid4()),
+        organization_id=env.ids["org"],
+        project_id=env.ids["project"],
+        pipeline_id=env.ids["pipeline"],
+        attempts=1,
+        max_attempts=5,
+        trigger="TEST",
+        source_id=env.ids["source"],
+        source_type="REST",
+        source_config={**env.config, **patch},
+        credential_id=None,
+    )
+    with pytest.raises(ConfigError) as exc:
+        env.processor.test(job)
+    assert exc.value.code == code

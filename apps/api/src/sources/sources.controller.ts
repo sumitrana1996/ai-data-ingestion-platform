@@ -249,6 +249,28 @@ export class SourcesController {
     return toJobJson(job);
   }
 
+  /**
+   * Checks that the worker can reach and read this source with its saved configuration, without
+   * indexing anything. Returns a job to poll: SUCCEEDED means it works, FAILED carries the reason.
+   */
+  @Post(':sourceId/test')
+  @RequireScope('sources:write')
+  async test(
+    @CurrentPrincipal() principal: Principal,
+    @Param('sourceId') sourceId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const source = await this.load(principal, sourceId);
+    if (source.type === 'UPLOAD') {
+      throw ApiError.badRequest('Upload sources have nothing to test');
+    }
+    const pipeline = source.pipelines[0];
+    if (!pipeline) throw ApiError.notFound('Pipeline');
+    const { job } = await this.jobs.enqueue(principal, { ...pipeline, projectId: source.projectId }, 'TEST', undefined);
+    res.status(202);
+    return toJobJson(job);
+  }
+
   private async load(principal: Principal, sourceId: string): Promise<SourceWithPipeline> {
     const source = await this.prisma.dataSource.findFirst({
       where: { id: parse(uuid, sourceId), ...this.access.scope(principal) },

@@ -289,6 +289,25 @@ class RestProcessor(RowSyncBase):
             )
         return counters
 
+    def test(self, job: ClaimedJob) -> Counters:
+        config = RestConfig.parse(job.source_config, allow_insecure=self.allow_private_hosts)
+        headers, auth = auth_from_credential(self.load_credential(job, required=False))
+        with build_client(allow_private=self.allow_private_hosts, headers=headers, auth=auth) as client:
+            items: list[Any] = next(iter(self._pages(client, config)), [])
+        sample = [i for i in items[:20] if isinstance(i, dict)]
+        with_id = [i for i in sample if get_path(i, config.id_field) not in (None, "")]
+        with_text = [i for i in sample if any(to_text(get_path(i, f)) for f in config.text_fields)]
+        if sample and not with_id:
+            raise ConfigError(f"None of the first records has the field {config.id_field}", code="id_field_not_found")
+        if sample and not with_text:
+            raise ConfigError("None of the first records has any of the text fields", code="text_fields_not_found")
+        return {
+            "ok": 1,
+            "sample_records": len(sample),
+            "records_with_id": len(with_id),
+            "records_with_text": len(with_text),
+        }
+
     def _pages(self, client: httpx.Client, config: RestConfig) -> Any:
         page = config.pagination
         cursor: str | None = None

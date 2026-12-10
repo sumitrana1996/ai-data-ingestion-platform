@@ -242,3 +242,16 @@ def test_worker_runs_an_s3_job_to_partial_when_a_file_fails(
     row = db.get_job(job_id)
     assert row["status"] == "PARTIAL"
     assert (row["counters"]["indexed"], row["counters"]["failed"]) == (1, 1)
+
+
+def test_connection_test_reports_reachability_without_indexing(env: Env) -> None:
+    env.put("hr/a.txt", "hello")
+    job = env.job()
+    assert env.processor.test(job) == {"ok": 1, "has_objects": 1}
+    assert env.searchable() == {}  # nothing was indexed
+    assert env.processor.test(env.job(prefix="nothing-here/")) == {"ok": 1, "has_objects": 0}
+
+
+def test_connection_test_fails_clearly_for_a_missing_bucket(env: Env) -> None:
+    with pytest.raises(ConfigError):
+        env.processor.test(env.job(bucket="no-such-bucket"))

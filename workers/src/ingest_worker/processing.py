@@ -29,6 +29,11 @@ class Processor(Protocol):
         only after the index is durable."""
         ...
 
+    def test(self, job: ClaimedJob) -> Counters:
+        """Checks that the source is reachable and readable with the saved configuration, without
+        indexing anything. Raises the same job errors a sync would. Returns small numeric facts."""
+        ...
+
 
 class PlaceholderProcessor:
     """Walks the stages without touching any data. Replaced per source type in step 3."""
@@ -39,6 +44,9 @@ class PlaceholderProcessor:
         report("NORMALIZING", counters)
         report("INDEXING", counters)
         return counters
+
+    def test(self, job: ClaimedJob) -> Counters:
+        return {"ok": 1}
 
 
 ProcessorFactory = Callable[[ClaimedJob], Processor]
