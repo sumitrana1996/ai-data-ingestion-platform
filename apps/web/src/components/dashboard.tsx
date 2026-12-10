@@ -5,13 +5,14 @@ import { api, post } from '@/lib/api';
 import { KeysTab } from './keys-tab';
 import { SearchTab } from './search-tab';
 import { SourcesTab } from './sources-tab';
+import { UsageTab } from './usage-tab';
 
 export interface Project {
   id: string;
   name: string;
 }
 
-type Tab = 'sources' | 'search' | 'keys';
+type Tab = 'sources' | 'search' | 'keys' | 'usage';
 
 export function Dashboard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -71,15 +72,16 @@ export function Dashboard() {
         </select>
       </div>
       <nav className="tabs" role="tablist">
-        {(['sources', 'search', 'keys'] as const).map((t) => (
+        {(['sources', 'search', 'keys', 'usage'] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-            {{ sources: 'Sources & documents', search: 'Search', keys: 'API keys' }[t]}
+            {{ sources: 'Sources & documents', search: 'Search', keys: 'API keys', usage: 'Usage & limits' }[t]}
           </button>
         ))}
       </nav>
       {tab === 'sources' && <SourcesTab key={projectId} projectId={projectId} />}
       {tab === 'search' && <SearchTab key={projectId} projectId={projectId} />}
       {tab === 'keys' && <KeysTab key={projectId} projectId={projectId} />}
+      {tab === 'usage' && <UsageTab key={projectId} projectId={projectId} />}
     </>
   );
 }
