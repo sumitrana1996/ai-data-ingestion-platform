@@ -60,7 +60,12 @@ const createBody = z.discriminatedUnion('type', [
       text_columns: z.array(z.string().regex(identifier)).min(1).max(20),
       title_column: z.string().regex(identifier).optional(),
       sslmode: z.enum(['require', 'verify-ca', 'verify-full']).default('require'),
-    }),
+      /** Set a watermark column (a timestamp or increasing number that changes whenever a row does) to read only changed rows. */
+      watermark_column: z.string().regex(identifier).optional(),
+      sync_mode: z.enum(['full', 'incremental']).optional(),
+      /** Incremental syncs cannot see deleted rows, so a full pass runs this often (hours) to catch them. */
+      full_refresh_hours: z.number().int().min(1).max(168).default(24),
+    }).refine((c) => c.sync_mode !== 'incremental' || !!c.watermark_column, { message: 'Incremental sync needs a watermark_column', path: ['watermark_column'] }),
     /** Use a read-only database user. */
     credential: z.object({ username: z.string().min(1), password: z.string().min(1) }),
     schedule_minutes: schedule,

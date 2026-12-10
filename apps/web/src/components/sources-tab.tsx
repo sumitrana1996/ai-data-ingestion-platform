@@ -98,9 +98,9 @@ export function SourcesTab({ projectId }: { projectId: string }) {
     });
   };
 
-  const [db, setDb] = useState({ name: '', host: '', port: '5432', database: '', table: '', id_column: 'id', text_columns: '', title_column: '', username: '', password: '' });
+  const [db, setDb] = useState({ name: '', host: '', port: '5432', database: '', table: '', id_column: 'id', text_columns: '', title_column: '', watermark_column: '', username: '', password: '' });
   const setField = (k: keyof typeof db) => (e: React.ChangeEvent<HTMLInputElement>) => setDb({ ...db, [k]: e.target.value });
-  const dbReady = Object.entries(db).every(([k, v]) => k === 'title_column' || v.trim());
+  const dbReady = Object.entries(db).every(([k, v]) => k === 'title_column' || k === 'watermark_column' || v.trim());
 
   const connectDatabase = () =>
     run(async () => {
@@ -116,6 +116,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           id_column: db.id_column.trim(),
           text_columns: db.text_columns.split(',').map((c) => c.trim()).filter(Boolean),
           ...(db.title_column.trim() ? { title_column: db.title_column.trim() } : {}),
+          ...(db.watermark_column.trim() ? { watermark_column: db.watermark_column.trim(), sync_mode: 'incremental' } : {}),
         },
         credential: { username: db.username, password: db.password },
         schedule_minutes: 1440,
@@ -184,6 +185,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           <input value={db.id_column} onChange={setField('id_column')} placeholder="ID column" aria-label="ID column" />
           <input value={db.text_columns} onChange={setField('text_columns')} placeholder="Text columns, comma separated" aria-label="Text columns" />
           <input value={db.title_column} onChange={setField('title_column')} placeholder="Title column (optional)" aria-label="Title column" />
+          <input value={db.watermark_column} onChange={setField('watermark_column')} placeholder="Updated-at column (optional, syncs only changes)" aria-label="Watermark column" />
         </div>
         <div className="row" style={{ marginTop: 8 }}>
           <input value={db.username} onChange={setField('username')} placeholder="Username" aria-label="Username" autoComplete="off" />

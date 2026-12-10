@@ -42,6 +42,15 @@ describe('postgres sources', () => {
     expect(JSON.stringify(res.body)).not.toContain('s3cret-pass');
   });
 
+  it('accepts an incremental configuration and keeps the watermark settings', async () => {
+    const { create } = await setup();
+    const res = await create({
+      config: { ...config, watermark_column: 'updated_at', full_refresh_hours: 12 },
+      credential: { username: 'reader', password: 'pw' },
+    }).expect(201);
+    expect(res.body.config).toMatchObject({ watermark_column: 'updated_at', full_refresh_hours: 12 });
+  });
+
   it('stores the credential encrypted', async () => {
     const { create } = await setup();
     const res = await create({ config, credential: { username: 'reader', password: 'plain-text-pw' } }).expect(201);
@@ -61,6 +70,9 @@ describe('postgres sources', () => {
     [{ config: { ...config, sslmode: 'disable' } }],
     [{ config: { ...config, port: 70000 } }],
     [{ config: { ...config, host: '' } }],
+    [{ config: { ...config, sync_mode: 'incremental' } }],
+    [{ config: { ...config, watermark_column: 'bad col' } }],
+    [{ config: { ...config, full_refresh_hours: 0 } }],
     [{ config: undefined }],
     [{ credential: undefined }],
     [{ credential: { username: 'reader' } }],

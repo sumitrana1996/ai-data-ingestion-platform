@@ -108,7 +108,7 @@ Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for produc
 
 ## Postgres source
 
-`POST /v1/sources` with `type: "postgres"`, a `config` (`host`, `port`, `database`, `schema`, `table`, `id_column`, `text_columns`, optional `title_column`, `sslmode`) and a `credential` (`username`, `password`) indexes each row of a table as one document. The password is encrypted at rest and never returned. See [docs/operations.md](docs/operations.md) for the safety rules, limits, backups and load testing.
+`POST /v1/sources` with `type: "postgres"`, a `config` (`host`, `port`, `database`, `schema`, `table`, `id_column`, `text_columns`, optional `title_column`, `sslmode`) and a `credential` (`username`, `password`) indexes each row of a table as one document. The password is encrypted at rest and never returned. Set `watermark_column` (a timestamp or ever-increasing number that changes whenever a row does) to read only changed rows after the first pass. Incremental runs cannot see deleted rows, so a full pass runs every `full_refresh_hours` (default 24) and removes rows that are gone; rows with a NULL watermark are only picked up by full passes. See [docs/operations.md](docs/operations.md) for the safety rules, limits, backups and load testing.
 
 ## REST API source
 
