@@ -111,7 +111,7 @@ def test_success_reports_each_stage_then_completes() -> None:
     q = run(PlaceholderProcessor())
     assert q.names() == ["connector_version", "set_stage", "set_stage", "set_stage", "complete"]
     assert q.calls[0] == ("connector_version", "1.0.0")
-    assert [c[1] for c in q.calls[:3]] == ["EXTRACTING", "NORMALIZING", "INDEXING"]
+    assert [c[1] for c in q.calls[1:4]] == ["EXTRACTING", "NORMALIZING", "INDEXING"]
     assert q.calls[-1][1] == "SUCCEEDED"
 
 
