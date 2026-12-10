@@ -70,3 +70,19 @@ def test_unexpected_errors_do_not_leak_details(db: Factory, pool: ConnectionPool
     job, _ = run_test_job(db, pool, settings, RuntimeError("password=hunter2"))
     assert job["status"] == "FAILED" and job["error_code"] == "internal_error"
     assert "hunter2" not in job["error_message"]
+
+
+def test_the_connector_version_is_recorded_on_every_job(
+    db: Factory, pool: ConnectionPool[Any], settings: Settings
+) -> None:
+    class Versioned(Stub):
+        connector_version = "2.3.4"
+
+    ids = db.pipeline()
+    sync_id = db.job(ids)
+    Worker(settings, pool, processor_factory=lambda _job: Versioned({"ok": 1})).run_once()
+    assert db.get_job(sync_id)["connector_version"] == "2.3.4"
+    test_id = db.job(db.pipeline())
+    db.conn.execute("UPDATE ingestion_jobs SET trigger = 'TEST' WHERE id = %s", (test_id,))
+    Worker(settings, pool, processor_factory=lambda _job: Versioned({"ok": 1})).run_once()
+    assert db.get_job(test_id)["connector_version"] == "2.3.4"

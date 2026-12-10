@@ -131,6 +131,7 @@ function toSourceJson(s: SourceWithPipeline) {
     type: s.type.toLowerCase(),
     name: s.name,
     config: s.config,
+    connector_version: s.connectorVersion,
     has_credential: s.credentialId !== null,
     status: s.status,
     status_reason: s.statusReason,

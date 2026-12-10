@@ -141,6 +141,13 @@ class JobQueue:
             {"lease": self.lease_seconds},
         )
 
+    def record_connector_version(self, job: ClaimedJob, version: str) -> None:
+        self._update_held(
+            job,
+            "UPDATE ingestion_jobs SET connector_version = %(version)s, updated_at = now()",
+            {"version": version},
+        )
+
     def set_stage(self, job: ClaimedJob, stage: str, counters: dict[str, int] | None = None) -> None:
         if stage not in STAGES:
             raise ValueError(f"Unknown stage {stage}")

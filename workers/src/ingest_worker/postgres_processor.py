@@ -152,6 +152,9 @@ render_row = render_record
 
 
 class PostgresProcessor(RowSyncBase):
+    # 1.1.0: added incremental sync. Saved 1.0.0 configurations behave exactly as before (full sync).
+    connector_version = "1.1.0"
+
     def run(self, job: ClaimedJob, report: StageReporter) -> Counters:
         config = PostgresConfig.parse(job.source_config, allow_insecure=self.allow_private_hosts)
         scope = Scope(job.organization_id, job.project_id, job.source_id)

@@ -67,7 +67,9 @@ class Worker:
                 bound.info("job.started", source_type=job.source_type, trigger=job.trigger)
 
                 reporter = _Reporter(queue, job)
-                counters = self.processor_factory(job).run(job, reporter)
+                processor = self.processor_factory(job)
+                queue.record_connector_version(job, getattr(processor, "connector_version", "unknown"))
+                counters = processor.run(job, reporter)
                 status = queue.complete(job, counters)
                 bound.info("job.finished", status=status, counters=counters)
             except LeaseLostError:
@@ -103,7 +105,9 @@ class Worker:
         sees the problem right away and can fix the configuration and test again.
         """
         try:
-            counters = self.processor_factory(job).test(job)
+            processor = self.processor_factory(job)
+            queue.record_connector_version(job, getattr(processor, "connector_version", "unknown"))
+            counters = processor.test(job)
             queue.complete(job, counters)
             bound.info("job.test_passed", counters=counters)
         except LeaseLostError:

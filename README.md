@@ -117,3 +117,7 @@ Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for produc
 ## Testing a source
 
 `POST /v1/sources/:id/test` queues a connection test. The worker checks that the saved configuration reaches the source and can read it (S3: the bucket and prefix list; Postgres: the table and every configured column, with a row estimate; REST: the first page, the records path and the ID and text fields) without indexing anything. Poll `GET /v1/jobs/:id`: `SUCCEEDED` means it works and `counters` hold what was found; `FAILED` carries the reason in `error`. A failed test is final (no retries) and never pauses the source. The dashboard has a "Test connection" button on every connected source.
+
+## Connector versions
+
+Every source records the connector version it was created with (`connector_version` on the source), and every job records the version of the connector code that ran it (`connector_version` on the job), so you can see which behaviour produced an index. Versions are bumped when behaviour changes. Saved configurations are never silently reinterpreted: a change that would alter what an existing configuration means must ship with an explicit migration. Current versions: S3 and uploads 1.0.0, Postgres 1.1.0 (added incremental sync, fully backward compatible), REST 1.0.0.
