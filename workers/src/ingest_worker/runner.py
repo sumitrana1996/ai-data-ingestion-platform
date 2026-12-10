@@ -8,7 +8,7 @@ from psycopg_pool import ConnectionPool
 
 from .backoff import retry_delay
 from .config import Settings
-from .errors import AuthError, JobError, LeaseLostError, TransientError
+from .errors import AuthError, ConfigError, JobError, LeaseLostError, TransientError
 from .processing import Counters, ProcessorFactory, default_processor_factory
 from .queue import ClaimedJob, JobQueue, enqueue_due_schedules
 
@@ -66,6 +66,13 @@ class Worker:
             try:
                 bound.info("job.started", source_type=job.source_type, trigger=job.trigger)
 
+                full = queue.document_quota_reached(job, self.settings.quota_max_documents)
+                if full:
+                    raise ConfigError(
+                        f"This organization has reached its limit of {full[0]} indexed documents ({full[1]} used)."
+                        " Delete documents or sources, or ask for a higher limit.",
+                        code="quota_exceeded",
+                    )
                 reporter = _Reporter(queue, job)
                 processor = self.processor_factory(job)
                 queue.record_connector_version(job, getattr(processor, "connector_version", "unknown"))

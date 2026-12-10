@@ -3,6 +3,7 @@ import type { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { Pipeline } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { QuotaService } from '../quotas/quota.service.js';
 import { uniqueViolation } from '../testing/prisma-errors.js';
 import { JobsService, toJobJson } from './jobs.service.js';
 
@@ -22,8 +23,13 @@ function setup(overrides: { findUnique?: unknown[]; create?: unknown; findFirst?
     $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn({ ingestionJob: { create } })),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
-  const service = new JobsService(prisma as unknown as PrismaService, audit as unknown as AuditService);
-  return { service, prisma, audit, create };
+  const quotas = { assert: vi.fn().mockResolvedValue(undefined) };
+  const service = new JobsService(
+    prisma as unknown as PrismaService,
+    audit as unknown as AuditService,
+    quotas as unknown as QuotaService,
+  );
+  return { service, prisma, audit, create, quotas };
 }
 
 describe('JobsService.enqueue', () => {
@@ -40,6 +46,23 @@ describe('JobsService.enqueue', () => {
       }),
     });
     expect(audit.record).toHaveBeenCalledWith(principal, 'job.enqueue', 'job:job1', { trigger: 'MANUAL' }, expect.anything());
+  });
+
+  it('checks the document quota for manual and retry runs but not for test runs', async () => {
+    const { service, quotas } = setup();
+    await service.enqueue(principal, pipeline, 'MANUAL', undefined);
+    await service.enqueue(principal, pipeline, 'RETRY', undefined);
+    expect(quotas.assert).toHaveBeenCalledTimes(2);
+    expect(quotas.assert).toHaveBeenCalledWith('org1', 'documents');
+    await service.enqueue(principal, pipeline, 'TEST', undefined);
+    expect(quotas.assert).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not queue a job when the quota check refuses', async () => {
+    const { service, quotas, create } = setup();
+    quotas.assert.mockRejectedValueOnce(new Error('quota'));
+    await expect(service.enqueue(principal, pipeline, 'MANUAL', undefined)).rejects.toThrow('quota');
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('generates an idempotency key when the client sends none', async () => {

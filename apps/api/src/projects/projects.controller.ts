@@ -1,3 +1,4 @@
+import { QuotaService } from '../quotas/quota.service.js';
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
@@ -30,6 +31,7 @@ export class ProjectsController {
     private readonly prisma: PrismaService,
     private readonly access: ProjectAccess,
     private readonly audit: AuditService,
+    private readonly quotas: QuotaService,
   ) {}
 
   @Post()
@@ -38,6 +40,7 @@ export class ProjectsController {
   @RequireScope('projects:write')
   async create(@CurrentPrincipal() principal: Principal, @Body() body: unknown) {
     const input = parse(createBody, body);
+    await this.quotas.assert(principal.organizationId, 'projects');
     const slug = input.slug ?? slugify(input.name);
     try {
       const project = await this.prisma.$transaction(async (tx) => {

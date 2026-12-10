@@ -46,6 +46,11 @@ class FakeQueue:
     def claim(self) -> ClaimedJob | None:
         return None
 
+    quota_full: tuple[int, int] | None = None
+
+    def document_quota_reached(self, job: ClaimedJob, default_limit: int) -> tuple[int, int] | None:
+        return self.quota_full
+
     def record_connector_version(self, job: ClaimedJob, version: str) -> None:
         self.calls.append(("connector_version", version))
 
@@ -135,6 +140,17 @@ def test_config_error_fails_without_retry() -> None:
     q = run(Raising(ConfigError("Bucket not found", code="bucket_not_found")))
     assert q.calls[-1][:2] == ("fail", "bucket_not_found")
     assert q.calls[-1][3] is None
+
+
+def test_full_index_fails_the_job_before_any_work_and_without_retry() -> None:
+    queue = FakeQueue()
+    queue.quota_full = (10, 10)
+    processor = PlaceholderProcessor()
+    q = run(processor, queue=queue)
+    assert q.calls[-1][:2] == ("fail", "quota_exceeded")
+    assert q.calls[-1][3] is None
+    assert "10 indexed documents" in q.calls[-1][2]
+    assert "complete" not in q.names()
 
 
 def test_auth_error_fails_and_pauses_the_source() -> None:

@@ -95,6 +95,7 @@ model Organization {
 
   memberships Membership[]
   projects    Project[]
+  quota       OrganizationQuota?
 
   @@map("organizations")
 }
@@ -408,4 +409,18 @@ model AuditLog {
 
   @@index([organizationId, createdAt])
   @@map("audit_logs")
+}
+
+/// Overrides of the default limits for one organization. NULL means the default applies; 0 means unlimited.
+model OrganizationQuota {
+  organizationId      String   @id @map("organization_id") @db.Uuid
+  maxProjects         Int?     @map("max_projects")
+  maxSources          Int?     @map("max_sources")
+  maxDocuments        Int?     @map("max_documents")
+  maxSearchesPerMonth Int?     @map("max_searches_per_month")
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("organization_quotas")
 }

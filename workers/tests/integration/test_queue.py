@@ -207,3 +207,59 @@ def test_scheduler_skips_pipelines_with_an_active_job_and_paused_sources(databas
 
     with psycopg.connect(database_url, autocommit=True) as conn:
         assert enqueue_due_schedules(conn) == 0
+
+
+def add_documents(db: Factory, ids: dict[str, str], count: int, status: str = "ACTIVE") -> None:
+    for i in range(count):
+        db.conn.execute(
+            "INSERT INTO documents (id, organization_id, project_id, source_id, external_id, status, updated_at)"
+            " VALUES (gen_random_uuid(), %s, %s, %s, %s, %s::document_status, now())",
+            (ids["org"], ids["project"], ids["source"], f"doc-{status}-{i}", status),
+        )
+
+
+def _quota_run(
+    db: Factory, pool: ConnectionPool[Any], database_url: str, limit: int, ids: dict[str, str]
+) -> tuple[str, Any]:
+    job_id = db.job(ids)
+    quota_settings = Settings(  # type: ignore[call-arg]
+        DATABASE_URL=database_url, WORKER_ID="quota-worker", WORKER_LEASE_SECONDS=30, QUOTA_MAX_DOCUMENTS=limit
+    )
+    processor = Scripted({"discovered": 1, "indexed": 1, "failed": 0})
+    worker(quota_settings, pool, processor).run_once()
+    return db.get_job(job_id)["status"], db.get_job(job_id)
+
+
+def test_job_fails_without_running_when_the_default_document_limit_is_reached(
+    pool: ConnectionPool[Any], db: Factory, database_url: str
+) -> None:
+    ids = db.pipeline()
+    add_documents(db, ids, 3)
+    status, row = _quota_run(db, pool, database_url, 3, ids)
+    assert status == "FAILED" and row["error_code"] == "quota_exceeded"
+    assert "limit of 3" in row["error_message"]
+
+
+def test_deleted_documents_do_not_count_and_zero_means_unlimited(
+    pool: ConnectionPool[Any], db: Factory, database_url: str
+) -> None:
+    ids = db.pipeline()
+    add_documents(db, ids, 5, status="DELETED")
+    add_documents(db, ids, 2)
+    assert _quota_run(db, pool, database_url, 3, ids)[0] == "SUCCEEDED"
+    assert _quota_run(db, pool, database_url, 0, ids)[0] == "SUCCEEDED"
+
+
+def test_an_organization_override_beats_the_default_in_both_directions(
+    pool: ConnectionPool[Any], db: Factory, database_url: str
+) -> None:
+    ids = db.pipeline()
+    add_documents(db, ids, 5)
+    db.conn.execute("INSERT INTO organization_quotas (organization_id, max_documents) VALUES (%s, 10)", (ids["org"],))
+    assert _quota_run(db, pool, database_url, 2, ids)[0] == "SUCCEEDED"  # raised above the default
+    db.conn.execute("UPDATE organization_quotas SET max_documents = 5 WHERE organization_id = %s", (ids["org"],))
+    assert _quota_run(db, pool, database_url, 0, ids)[0] == "FAILED"  # lowered below a default of unlimited
+    db.conn.execute("UPDATE organization_quotas SET max_documents = 0 WHERE organization_id = %s", (ids["org"],))
+    assert _quota_run(db, pool, database_url, 2, ids)[0] == "SUCCEEDED"  # explicit unlimited
+    db.conn.execute("UPDATE organization_quotas SET max_documents = NULL WHERE organization_id = %s", (ids["org"],))
+    assert _quota_run(db, pool, database_url, 5, ids)[0] == "FAILED"  # null falls back to the default
