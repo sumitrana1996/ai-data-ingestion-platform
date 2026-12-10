@@ -58,6 +58,13 @@ def test_every_processor_declares_a_connector_version() -> None:
     job = make_job()
     versions = {
         t: factory(type(job)(**{**job.__dict__, "source_type": t})).connector_version  # type: ignore[attr-defined]
-        for t in ("S3", "UPLOAD", "POSTGRES", "REST", "MYSQL")
+        for t in ("S3", "UPLOAD", "POSTGRES", "REST", "MYSQL", "NOTION")
     }
-    assert versions == {"S3": "1.0.0", "UPLOAD": "1.0.0", "POSTGRES": "1.1.0", "REST": "1.0.0", "MYSQL": "1.0.0"}
+    assert versions == {
+        "S3": "1.0.0",
+        "UPLOAD": "1.0.0",
+        "POSTGRES": "1.1.0",
+        "REST": "1.0.0",
+        "MYSQL": "1.0.0",
+        "NOTION": "1.0.0",
+    }

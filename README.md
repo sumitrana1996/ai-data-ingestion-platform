@@ -125,3 +125,7 @@ Every source records the connector version it was created with (`connector_versi
 ## MySQL / MariaDB source
 
 `POST /v1/sources` with `type: "mysql"`, a `config` (`host`, `port` default 3306, `database`, `table`, `id_column`, `text_columns`, optional `title_column`) and a `credential` (`username`, `password`) indexes each row of a table as one document, with the same safety rules as the Postgres source (read-only session, TLS required, public addresses only, row limit). Version 1 reads the whole table each run and removes rows that are gone; there is no watermark mode yet. TLS is used without certificate or hostname verification, because the driver cannot verify a hostname while connecting to the pinned address.
+
+## Notion source
+
+`POST /v1/sources` with `type: "notion"`, an optional `config` (`max_pages`, default 5000) and a `credential` (`token`, an internal integration token) indexes every page shared with the integration. Create the integration at notion.so/my-integrations, then share the pages (or a parent page) with it. Each run lists the shared pages, skips pages whose `last_edited_time` has not changed, reads the rest block by block (headings, paragraphs, lists, to-dos, toggles, quotes, callouts, code; nesting up to 5 levels) and removes pages that are no longer shared or are archived. Exceeding `max_pages` fails the run rather than truncating, so a partial read never deletes data. Requests are paced to Notion's rate limit.

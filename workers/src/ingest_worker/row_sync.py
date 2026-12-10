@@ -53,11 +53,16 @@ class RowSyncBase:
         counters: Counters,
         external_id: str,
         blocks: list[Block],
+        extra_version: dict[str, Any] | None = None,
     ) -> None:
-        """Indexes one record unless its rendered text and the embedding model are unchanged."""
+        """Indexes one record unless its rendered text and the embedding model are unchanged.
+
+        `extra_version` is stored with the document's version info (for example a source's own last-edited
+        time) so connectors can skip unchanged records before fetching their content.
+        """
         text = "\n".join(b.text for b in blocks)
         content_hash = hashlib.sha256(text.encode()).hexdigest()
-        version = {"hash": content_hash, "model_id": self.embedder.model_id}
+        version = {"hash": content_hash, "model_id": self.embedder.model_id, **(extra_version or {})}
         previous = known.get(external_id)
         if previous and previous.get("hash") == content_hash and previous.get("model_id") == self.embedder.model_id:
             counters["skipped"] += 1

@@ -37,6 +37,7 @@ enum SourceType {
   POSTGRES
   REST
   MYSQL
+  NOTION
 
   @@map("source_type")
 }

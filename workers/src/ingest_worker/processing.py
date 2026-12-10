@@ -64,6 +64,7 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
     source types are handled by the S3 processor."""
     from .embeddings import Embedder, FakeEmbedder, OpenAIEmbedder
     from .mysql_processor import MysqlProcessor
+    from .notion_processor import NotionProcessor
     from .postgres_processor import PostgresProcessor
     from .rest_processor import RestProcessor
     from .s3_processor import S3Processor
@@ -101,11 +102,20 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
         allow_private_hosts=settings.allow_private_hosts,
     )
 
+    notion = NotionProcessor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        allow_private_hosts=settings.allow_private_hosts,
+    )
+
     def factory(job: ClaimedJob) -> Processor:
         if job.source_type in ("S3", "UPLOAD"):
             return s3
         if job.source_type == "POSTGRES":
             return postgres
+        if job.source_type == "NOTION":
+            return notion
         if job.source_type == "MYSQL":
             return mysql
         if job.source_type == "REST":
