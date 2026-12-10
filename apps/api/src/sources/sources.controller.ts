@@ -88,6 +88,16 @@ const createBody = z.discriminatedUnion('type', [
     schedule_minutes: schedule,
   }),
   z.object({
+    type: z.literal('notion'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    /** Notion indexes every page shared with the integration, so there is little to configure. */
+    config: z.object({ max_pages: z.number().int().min(1).max(50_000).optional() }).default({}),
+    /** An internal integration token from notion.so/my-integrations. */
+    credential: z.object({ token: z.string().min(10) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
     type: z.literal('rest'),
     project_id: uuid.optional(),
     name: z.string().trim().min(1).max(100),
@@ -134,7 +144,7 @@ const createBody = z.discriminatedUnion('type', [
   }),
 ]);
 
-const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL' } as const;
+const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION' } as const;
 
 const listQuery = z.object({ project_id: uuid.optional() });
 

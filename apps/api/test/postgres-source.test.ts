@@ -140,3 +140,29 @@ describe('mysql sources', () => {
       .expect(200);
   });
 });
+
+describe('notion sources', () => {
+  it('creates a source with an encrypted token and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'notion', project_id: project.id, name: 'Wiki', credential: { token: 'secret_abcdefghijk' } })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'notion', has_credential: true, config: {} });
+    expect(JSON.stringify(res.body)).not.toContain('secret_abcdefghijk');
+  });
+
+  it.each([[{ credential: undefined }], [{ credential: { token: 'short' } }], [{ config: { max_pages: 0 } }]])(
+    'rejects invalid input %j',
+    async (patch) => {
+      const { admin, project } = await setup();
+      const res = await http
+        .post('/v1/sources')
+        .set('Authorization', admin)
+        .send({ type: 'notion', project_id: project.id, name: 'Wiki', credential: { token: 'secret_abcdefghijk' }, ...patch })
+        .expect(400);
+      expect(res.body.error.code).toBe('validation_error');
+    },
+  );
+});
