@@ -71,6 +71,63 @@ const createBody = z.discriminatedUnion('type', [
     schedule_minutes: schedule,
   }),
   z.object({
+    type: z.literal('mysql'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    config: z.object({
+      host: z.string().trim().min(1).max(253),
+      port: z.number().int().min(1).max(65535).default(3306),
+      database: z.string().regex(identifier),
+      table: z.string().regex(identifier),
+      id_column: z.string().regex(identifier),
+      text_columns: z.array(z.string().regex(identifier)).min(1).max(20),
+      title_column: z.string().regex(identifier).optional(),
+    }),
+    /** Use a read-only database user. */
+    credential: z.object({ username: z.string().min(1), password: z.string().min(1) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
+    type: z.literal('notion'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    /** Notion indexes every page shared with the integration, so there is little to configure. */
+    config: z.object({ max_pages: z.number().int().min(1).max(50_000).optional() }).default({}),
+    /** An internal integration token from notion.so/my-integrations. */
+    credential: z.object({ token: z.string().min(10) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
+    type: z.literal('confluence'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    /** The Confluence Cloud site address, for example https://acme.atlassian.net/wiki. */
+    config: z.object({
+      base_url: z.string().url().max(500),
+      space_keys: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+      max_pages: z.number().int().min(1).max(50_000).optional(),
+    }),
+    /** The account email and an API token from id.atlassian.com. */
+    credential: z.object({ email: z.string().email().max(320), api_token: z.string().min(8).max(500) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
+    type: z.literal('google_drive'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    /** The folder to index; share it with the service account's email address. */
+    config: z.object({
+      folder_id: z.string().regex(/^[A-Za-z0-9_-]{5,100}$/),
+      max_files: z.number().int().min(1).max(50_000).optional(),
+    }),
+    /** Only the two fields we use from a service account key file; its other fields are not stored. */
+    credential: z.object({
+      client_email: z.string().email().max(320),
+      private_key: z.string().min(100).max(10_000).includes('PRIVATE KEY'),
+    }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
     type: z.literal('rest'),
     project_id: uuid.optional(),
     name: z.string().trim().min(1).max(100),
@@ -117,7 +174,7 @@ const createBody = z.discriminatedUnion('type', [
   }),
 ]);
 
-const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST' } as const;
+const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE', google_drive: 'GOOGLE_DRIVE' } as const;
 
 const listQuery = z.object({ project_id: uuid.optional() });
 

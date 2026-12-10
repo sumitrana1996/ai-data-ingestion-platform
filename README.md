@@ -121,3 +121,19 @@ Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for produc
 ## Connector versions
 
 Every source records the connector version it was created with (`connector_version` on the source), and every job records the version of the connector code that ran it (`connector_version` on the job), so you can see which behaviour produced an index. Versions are bumped when behaviour changes. Saved configurations are never silently reinterpreted: a change that would alter what an existing configuration means must ship with an explicit migration. Current versions: S3 and uploads 1.0.0, Postgres 1.1.0 (added incremental sync, fully backward compatible), REST 1.0.0.
+
+## MySQL / MariaDB source
+
+`POST /v1/sources` with `type: "mysql"`, a `config` (`host`, `port` default 3306, `database`, `table`, `id_column`, `text_columns`, optional `title_column`) and a `credential` (`username`, `password`) indexes each row of a table as one document, with the same safety rules as the Postgres source (read-only session, TLS required, public addresses only, row limit). Version 1 reads the whole table each run and removes rows that are gone; there is no watermark mode yet. TLS is used without certificate or hostname verification, because the driver cannot verify a hostname while connecting to the pinned address.
+
+## Notion source
+
+`POST /v1/sources` with `type: "notion"`, an optional `config` (`max_pages`, default 5000) and a `credential` (`token`, an internal integration token) indexes every page shared with the integration. Create the integration at notion.so/my-integrations, then share the pages (or a parent page) with it. Each run lists the shared pages, skips pages whose `last_edited_time` has not changed, reads the rest block by block (headings, paragraphs, lists, to-dos, toggles, quotes, callouts, code; nesting up to 5 levels) and removes pages that are no longer shared or are archived. Exceeding `max_pages` fails the run rather than truncating, so a partial read never deletes data. Requests are paced to Notion's rate limit.
+
+## Confluence source
+
+`POST /v1/sources` with `type: "confluence"`, a `config` (`base_url` such as `https://acme.atlassian.net/wiki`, optional `space_keys`, optional `max_pages` default 5000) and a `credential` (`email`, `api_token` from id.atlassian.com) indexes the current pages the account can read. A run lists pages with their version numbers, skips pages whose version is unchanged, reads the body of the rest, and removes pages that are gone or no longer visible. The site address is checked like the REST source (https only, public addresses only, no redirects), nothing is ever written to Confluence, and exceeding `max_pages` fails the run so a partial read never deletes data.
+
+## Google Drive source
+
+`POST /v1/sources` with `type: "google_drive"`, a `config` (`folder_id`, optional `max_files` default 5000) and a `credential` (`client_email`, `private_key` from a Google service account key file) indexes a folder and its subfolders (five levels deep). Create a service account, enable the Drive API, and share the folder with the service account's email (Viewer is enough). We sign the token request ourselves and use only Google's fixed addresses; the `token_uri` inside a key file is ignored and never stored. Google Docs and Slides are exported as text, Sheets as CSV, and `.txt`, `.md`, `.html`, `.pdf`, `.docx`, `.csv` files are downloaded and extracted like uploads (files over 20 MB and other types are skipped). A run skips files whose modified time is unchanged, removes files that left the folder, and fails when the folder holds more than `max_files` files so a partial read never deletes data.

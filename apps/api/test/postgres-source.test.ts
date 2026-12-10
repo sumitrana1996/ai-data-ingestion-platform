@@ -101,3 +101,135 @@ describe('postgres sources', () => {
       .expect(200);
   });
 });
+
+describe('mysql sources', () => {
+  const my = { host: 'db.example.com', database: 'app', table: 'articles', id_column: 'id', text_columns: ['title', 'body'] };
+
+  it('creates a source with the default port, encrypts the password and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'mysql', project_id: project.id, name: 'Shop', config: my, credential: { username: 'reader', password: 'my-secret-pw' } })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'mysql', has_credential: true, config: { port: 3306, table: 'articles' } });
+    expect(JSON.stringify(res.body)).not.toContain('my-secret-pw');
+  });
+
+  it.each([
+    [{ config: { ...my, table: 'a`b' } }],
+    [{ config: { ...my, database: 'app.evil' } }],
+    [{ config: { ...my, text_columns: [] } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'mysql', project_id: project.id, name: 'Shop', config: my, credential: { username: 'u', password: 'p' }, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+
+  it('can be filtered in search', async () => {
+    const { admin, project } = await setup();
+    await http
+      .post('/v1/search')
+      .set('Authorization', admin)
+      .send({ query: 'x', project_id: project.id, filters: { source_types: ['mysql'] } })
+      .expect(200);
+  });
+});
+
+describe('notion sources', () => {
+  it('creates a source with an encrypted token and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'notion', project_id: project.id, name: 'Wiki', credential: { token: 'secret_abcdefghijk' } })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'notion', has_credential: true, config: {} });
+    expect(JSON.stringify(res.body)).not.toContain('secret_abcdefghijk');
+  });
+
+  it.each([[{ credential: undefined }], [{ credential: { token: 'short' } }], [{ config: { max_pages: 0 } }]])(
+    'rejects invalid input %j',
+    async (patch) => {
+      const { admin, project } = await setup();
+      const res = await http
+        .post('/v1/sources')
+        .set('Authorization', admin)
+        .send({ type: 'notion', project_id: project.id, name: 'Wiki', credential: { token: 'secret_abcdefghijk' }, ...patch })
+        .expect(400);
+      expect(res.body.error.code).toBe('validation_error');
+    },
+  );
+});
+
+describe('confluence sources', () => {
+  const good = { base_url: 'https://acme.atlassian.net/wiki', space_keys: ['ENG'] };
+  const cred = { email: 'bot@example.com', api_token: 'token-abcdefgh' };
+
+  it('creates a source with an encrypted token and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'confluence', project_id: project.id, name: 'Wiki', config: good, credential: cred })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'confluence', has_credential: true, config: good });
+    expect(JSON.stringify(res.body)).not.toContain('token-abcdefgh');
+  });
+
+  it.each([
+    [{ config: {} }],
+    [{ config: { base_url: 'not a url' } }],
+    [{ config: { ...good, space_keys: [''] } }],
+    [{ credential: { email: 'nope', api_token: 'token-abcdefgh' } }],
+    [{ credential: { email: 'bot@example.com', api_token: 'short' } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'confluence', project_id: project.id, name: 'Wiki', config: good, credential: cred, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+});
+
+describe('google drive sources', () => {
+  const config = { folder_id: '1AbCdEfGhIjKl' };
+  const privateKey = `-----BEGIN PRIVATE KEY-----\n${'A'.repeat(120)}\n-----END PRIVATE KEY-----\n`;
+  const cred = { client_email: 'bot@proj.iam.gserviceaccount.com', private_key: privateKey };
+
+  it('creates a source with an encrypted key and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'google_drive', project_id: project.id, name: 'Drive', config, credential: cred })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'google_drive', has_credential: true, config });
+    expect(JSON.stringify(res.body)).not.toContain('AAAAAAAAAA');
+  });
+
+  it.each([
+    [{ config: {} }],
+    [{ config: { folder_id: "x'; drop" } }],
+    [{ config: { folder_id: 'ab' } }],
+    [{ credential: { client_email: 'nope', private_key: privateKey } }],
+    [{ credential: { client_email: 'bot@proj.iam.gserviceaccount.com', private_key: 'x'.repeat(200) } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'google_drive', project_id: project.id, name: 'Drive', config, credential: cred, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+});

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { APP_SOURCES, buildAppSource, driveFolderId, isReady, parseServiceAccount } from './app-sources';
+
+const byType = (t: string) => APP_SOURCES.find((a) => a.type === t)!;
+
+describe('app sources', () => {
+  it('builds a Notion source from a token', () => {
+    expect(buildAppSource(byType('notion'), 'p1', ' Wiki ', { token: ' secret_abc ' })).toEqual({
+      type: 'notion',
+      project_id: 'p1',
+      name: 'Wiki',
+      config: {},
+      credential: { token: 'secret_abc' },
+      schedule_minutes: 1440,
+    });
+  });
+  it('builds a Confluence source and splits space keys', () => {
+    const values = { base_url: ' https://acme.atlassian.net/wiki ', email: 'a@b.co', api_token: 'tok', spaces: 'ENG, HR,, ' };
+    expect(buildAppSource(byType('confluence'), 'p1', 'Wiki', values)).toMatchObject({
+      type: 'confluence',
+      config: { base_url: 'https://acme.atlassian.net/wiki', space_keys: ['ENG', 'HR'] },
+      credential: { email: 'a@b.co', api_token: 'tok' },
+    });
+    const noSpaces = buildAppSource(byType('confluence'), 'p1', 'Wiki', { ...values, spaces: '' });
+    expect(noSpaces.config).toEqual({ base_url: 'https://acme.atlassian.net/wiki' });
+    expect(isReady(byType('confluence'), { ...values, spaces: '' })).toBe(true);
+    expect(isReady(byType('confluence'), { ...values, email: '' })).toBe(false);
+  });
+  it('builds a Google Drive source from a folder link and a key file, keeping only two key fields', () => {
+    const key = JSON.stringify({ client_email: 'bot@p.iam.gserviceaccount.com', private_key: 'PEM', token_uri: 'https://evil', project_id: 'x' });
+    const values = { folder: 'https://drive.google.com/drive/folders/1AbC-dEf_gh?usp=sharing', key };
+    const body = buildAppSource(byType('google_drive'), 'p1', 'Drive', values);
+    expect(body.config).toEqual({ folder_id: '1AbC-dEf_gh' });
+    expect(body.credential).toEqual({ client_email: 'bot@p.iam.gserviceaccount.com', private_key: 'PEM' });
+    expect(isReady(byType('google_drive'), values)).toBe(true);
+    expect(isReady(byType('google_drive'), { ...values, key: 'not json' })).toBe(false);
+    expect(byType('google_drive').check?.({ ...values, key: '{"a":1}' })).toMatch(/service account/);
+  });
+  it('parses folder ids and key files defensively', () => {
+    expect(driveFolderId(' 1AbCdEf ')).toBe('1AbCdEf');
+    expect(driveFolderId('https://drive.google.com/drive/u/0/folders/XYZ_123')).toBe('XYZ_123');
+    expect(parseServiceAccount('[]')).toBeNull();
+    expect(parseServiceAccount('null')).toBeNull();
+    expect(parseServiceAccount('{"client_email": 1, "private_key": "k"}')).toBeNull();
+  });
+  it('is ready only when every required field is filled', () => {
+    expect(isReady(byType('notion'), { token: '' })).toBe(false);
+    expect(isReady(byType('notion'), { token: '  ' })).toBe(false);
+    expect(isReady(byType('notion'), { token: 'secret_abc' })).toBe(true);
+  });
+  it('every connector has a unique type and at least one field', () => {
+    expect(new Set(APP_SOURCES.map((a) => a.type)).size).toBe(APP_SOURCES.length);
+    for (const a of APP_SOURCES) expect(a.fields.length).toBeGreaterThan(0);
+  });
+});

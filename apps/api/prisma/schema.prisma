@@ -36,6 +36,10 @@ enum SourceType {
   S3
   POSTGRES
   REST
+  MYSQL
+  NOTION
+  CONFLUENCE
+  GOOGLE_DRIVE
 
   @@map("source_type")
 }

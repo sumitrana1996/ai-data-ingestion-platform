@@ -27,7 +27,7 @@ Rate limit counters are per API process. With several instances the real limit i
 
 Customers choose the database address, so the worker treats it as untrusted: the connection is read-only with a statement timeout, TLS is required, the host must resolve to public addresses only (so a source cannot reach your VPC, metadata endpoint or database), and identifiers are validated and quoted. `ALLOW_PRIVATE_HOSTS=true` disables the address check and is for local development only. Never set it in staging or production.
 
-Ask customers to create a read-only database user limited to the one table or view being indexed.
+The MySQL connector follows the same rules. Ask customers to create a read-only database user limited to the one table or view being indexed.
 
 ## REST connector safety
 
