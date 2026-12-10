@@ -19,6 +19,8 @@ const schema = z.object({
   S3_ENDPOINT: z.string().url().optional(),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** Shared rate limit counters across API instances. Leave empty to count in each process's memory. */
+  REDIS_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(600),
   MAX_FILE_MB: z.coerce.number().int().min(1).max(2048).default(100),
   CLERK_AUTHORIZED_PARTIES: z
