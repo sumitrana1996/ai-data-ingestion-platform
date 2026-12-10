@@ -16,6 +16,9 @@ import { JobsService, toJobJson } from '../jobs/jobs.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
 
+const fieldPath = /^[A-Za-z0-9_.\-[\]$]*$/;
+const headerToken = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+const forbiddenHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection']);
 const identifier = /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/;
 const schedule = z.number().int().min(5).max(7 * 24 * 60).nullable().optional();
 
@@ -57,12 +60,64 @@ const createBody = z.discriminatedUnion('type', [
       text_columns: z.array(z.string().regex(identifier)).min(1).max(20),
       title_column: z.string().regex(identifier).optional(),
       sslmode: z.enum(['require', 'verify-ca', 'verify-full']).default('require'),
-    }),
+      /** Set a watermark column (a timestamp or increasing number that changes whenever a row does) to read only changed rows. */
+      watermark_column: z.string().regex(identifier).optional(),
+      sync_mode: z.enum(['full', 'incremental']).optional(),
+      /** Incremental syncs cannot see deleted rows, so a full pass runs this often (hours) to catch them. */
+      full_refresh_hours: z.number().int().min(1).max(168).default(24),
+    }).refine((c) => c.sync_mode !== 'incremental' || !!c.watermark_column, { message: 'Incremental sync needs a watermark_column', path: ['watermark_column'] }),
     /** Use a read-only database user. */
     credential: z.object({ username: z.string().min(1), password: z.string().min(1) }),
     schedule_minutes: schedule,
   }),
+  z.object({
+    type: z.literal('rest'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    config: z.object({
+      /** HTTPS endpoint returning JSON. Credentials go in `credential`, never in the URL. */
+      url: z.string().url().max(2000).refine((u) => u.startsWith('https://'), 'URL must use https'),
+      /** Dotted path to the list of records in the response; leave empty if the response is the list. */
+      items_path: z.string().max(200).regex(fieldPath).default(''),
+      id_field: z.string().regex(fieldPath).min(1),
+      text_fields: z.array(z.string().regex(fieldPath).min(1)).min(1).max(20),
+      title_field: z.string().regex(fieldPath).min(1).optional(),
+      params: z.record(z.string().max(200), z.string().max(1000)).refine((p) => Object.keys(p).length <= 20).optional(),
+      pagination: z
+        .discriminatedUnion('type', [
+          z.object({ type: z.literal('none') }),
+          z.object({
+            type: z.literal('page'),
+            page_param: z.string().regex(headerToken).default('page'),
+            start: z.number().int().min(0).max(1).default(1),
+            size_param: z.string().regex(headerToken).optional(),
+            size: z.number().int().min(1).max(1000).optional(),
+          }),
+          z.object({
+            type: z.literal('cursor'),
+            cursor_param: z.string().regex(headerToken).default('cursor'),
+            next_cursor_path: z.string().regex(fieldPath).min(1),
+          }),
+        ])
+        .default({ type: 'none' }),
+    }),
+    /** Optional: public APIs need none. */
+    credential: z
+      .discriminatedUnion('type', [
+        z.object({ type: z.literal('bearer'), token: z.string().min(1) }),
+        z.object({
+          type: z.literal('header'),
+          name: z.string().regex(headerToken).refine((n) => !forbiddenHeaders.has(n.toLowerCase())),
+          value: z.string().min(1),
+        }),
+        z.object({ type: z.literal('basic'), username: z.string().min(1), password: z.string().min(1) }),
+      ])
+      .optional(),
+    schedule_minutes: schedule,
+  }),
 ]);
+
+const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST' } as const;
 
 const listQuery = z.object({ project_id: uuid.optional() });
 
@@ -76,6 +131,7 @@ function toSourceJson(s: SourceWithPipeline) {
     type: s.type.toLowerCase(),
     name: s.name,
     config: s.config,
+    connector_version: s.connectorVersion,
     has_credential: s.credentialId !== null,
     status: s.status,
     status_reason: s.statusReason,
@@ -129,7 +185,7 @@ export class SourcesController {
           id: sourceId,
           organizationId: project.organizationId,
           projectId: project.id,
-          type: input.type === 's3' ? 'S3' : input.type === 'postgres' ? 'POSTGRES' : 'UPLOAD',
+          type: SOURCE_TYPE[input.type],
           name: input.name,
           config: input.type === 'upload' ? uploadConfig : input.config,
           credentialId: credential?.id,
@@ -196,6 +252,28 @@ export class SourcesController {
       idempotencyKey,
     );
     res.status(created ? 202 : 200);
+    return toJobJson(job);
+  }
+
+  /**
+   * Checks that the worker can reach and read this source with its saved configuration, without
+   * indexing anything. Returns a job to poll: SUCCEEDED means it works, FAILED carries the reason.
+   */
+  @Post(':sourceId/test')
+  @RequireScope('sources:write')
+  async test(
+    @CurrentPrincipal() principal: Principal,
+    @Param('sourceId') sourceId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const source = await this.load(principal, sourceId);
+    if (source.type === 'UPLOAD') {
+      throw ApiError.badRequest('Upload sources have nothing to test');
+    }
+    const pipeline = source.pipelines[0];
+    if (!pipeline) throw ApiError.notFound('Pipeline');
+    const { job } = await this.jobs.enqueue(principal, { ...pipeline, projectId: source.projectId }, 'TEST', undefined);
+    res.status(202);
     return toJobJson(job);
   }
 

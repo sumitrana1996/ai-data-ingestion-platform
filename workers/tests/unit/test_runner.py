@@ -46,6 +46,9 @@ class FakeQueue:
     def claim(self) -> ClaimedJob | None:
         return None
 
+    def record_connector_version(self, job: ClaimedJob, version: str) -> None:
+        self.calls.append(("connector_version", version))
+
     def set_stage(self, job: ClaimedJob, stage: str, counters: Counters | None = None) -> None:
         self._maybe_lose("set_stage")
         self.calls.append(("set_stage", stage, counters))
@@ -106,8 +109,9 @@ def run(processor: Any, job: ClaimedJob | None = None, queue: FakeQueue | None =
 
 def test_success_reports_each_stage_then_completes() -> None:
     q = run(PlaceholderProcessor())
-    assert q.names() == ["set_stage", "set_stage", "set_stage", "complete"]
-    assert [c[1] for c in q.calls[:3]] == ["EXTRACTING", "NORMALIZING", "INDEXING"]
+    assert q.names() == ["connector_version", "set_stage", "set_stage", "set_stage", "complete"]
+    assert q.calls[0] == ("connector_version", "1.0.0")
+    assert [c[1] for c in q.calls[1:4]] == ["EXTRACTING", "NORMALIZING", "INDEXING"]
     assert q.calls[-1][1] == "SUCCEEDED"
 
 

@@ -9,7 +9,7 @@ export interface SearchParams {
   query: string;
   topK: number;
   sourceIds?: string[];
-  sourceTypes?: ('UPLOAD' | 'S3' | 'POSTGRES')[];
+  sourceTypes?: ('UPLOAD' | 'S3' | 'POSTGRES' | 'REST')[];
 }
 
 export interface SearchHit {

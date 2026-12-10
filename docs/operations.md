@@ -19,14 +19,21 @@ Postgres holds everything that matters: tenants, sources, encrypted credentials,
 | Upload size | 100 MB per file, 10 files per request | `MAX_FILE_MB` |
 | Postgres source rows | 100,000 per table | source `max_rows` |
 | Postgres query time | 60 s | code |
+| REST pages / records / response size | 200 / 100,000 / 10 MB | source `max_pages`, `max_items`, code |
 
 Rate limit counters are per API process. With several instances the real limit is higher by the instance count; use a shared store (Redis) if exact limits matter.
 
 ## Postgres connector safety
 
-Customers choose the database address, so the worker treats it as untrusted: the connection is read-only with a statement timeout, TLS is required, the host must resolve to public addresses only (so a source cannot reach your VPC, metadata endpoint or database), and identifiers are validated and quoted. `ALLOW_PRIVATE_DB_HOSTS=true` disables the address check and is for local development only. Never set it in staging or production.
+Customers choose the database address, so the worker treats it as untrusted: the connection is read-only with a statement timeout, TLS is required, the host must resolve to public addresses only (so a source cannot reach your VPC, metadata endpoint or database), and identifiers are validated and quoted. `ALLOW_PRIVATE_HOSTS=true` disables the address check and is for local development only. Never set it in staging or production.
 
 Ask customers to create a read-only database user limited to the one table or view being indexed.
+
+## REST connector safety
+
+The API URL is also customer-chosen, so the worker only calls https URLs, checks the resolved address inside the socket connect (so the address it checks is the address it uses), refuses redirects, caps responses at 10 MB, times out requests, and limits runs to 200 pages and 100,000 records (a run that exceeds a limit fails rather than truncating, so records are never deleted by a partial read). `ALLOW_PRIVATE_HOSTS=true` relaxes the https and address rules and is for local development only.
+
+Limitations: JSON responses only, GET only, no OAuth flows, and no incremental sync (every run reads the whole listing and skips unchanged records without re-embedding them).
 
 ## Load testing
 

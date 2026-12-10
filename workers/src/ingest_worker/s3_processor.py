@@ -78,6 +78,9 @@ def map_client_error(err: Exception) -> Exception:
 
 
 class S3Processor:
+    #: Bump when behaviour changes in a way that affects how saved configuration is interpreted.
+    connector_version = "1.0.0"
+
     def __init__(
         self,
         pool: ConnectionPool[Any],
@@ -135,6 +138,15 @@ class S3Processor:
                     counters["deleted"] += 1
             self._record_progress(conn, job, config, counters)
         return counters
+
+    def test(self, job: ClaimedJob) -> Counters:
+        config = S3Config.parse(job.source_config)
+        client = self._client(job, config)
+        try:
+            page = client.list_objects_v2(Bucket=config.bucket, Prefix=config.prefix, MaxKeys=1)
+        except (ClientError, BotoCoreError) as err:
+            raise map_client_error(err) from err
+        return {"ok": 1, "has_objects": 1 if page.get("KeyCount", 0) > 0 else 0}
 
     def _client(self, job: ClaimedJob, config: S3Config) -> Any:
         kwargs: dict[str, Any] = {"region_name": config.region}

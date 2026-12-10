@@ -19,6 +19,7 @@ export function toJobJson(j: IngestionJob) {
     attempts: j.attempts,
     max_attempts: j.maxAttempts,
     counters: j.counters,
+    connector_version: j.connectorVersion,
     error: j.errorCode ? { code: j.errorCode, message: j.errorMessage } : null,
     created_at: j.createdAt.toISOString(),
     started_at: j.startedAt?.toISOString() ?? null,

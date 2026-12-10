@@ -29,9 +29,17 @@ class Processor(Protocol):
         only after the index is durable."""
         ...
 
+    def test(self, job: ClaimedJob) -> Counters:
+        """Checks that the source is reachable and readable with the saved configuration, without
+        indexing anything. Raises the same job errors a sync would. Returns small numeric facts."""
+        ...
+
 
 class PlaceholderProcessor:
     """Walks the stages without touching any data. Replaced per source type in step 3."""
+
+    #: Bump when behaviour changes in a way that affects how saved configuration is interpreted.
+    connector_version = "1.0.0"
 
     def run(self, job: ClaimedJob, report: StageReporter) -> Counters:
         counters: Counters = {"discovered": 0, "processed": 0, "indexed": 0, "skipped": 0, "failed": 0}
@@ -39,6 +47,9 @@ class PlaceholderProcessor:
         report("NORMALIZING", counters)
         report("INDEXING", counters)
         return counters
+
+    def test(self, job: ClaimedJob) -> Counters:
+        return {"ok": 1}
 
 
 ProcessorFactory = Callable[[ClaimedJob], Processor]
@@ -53,6 +64,7 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
     source types are handled by the S3 processor."""
     from .embeddings import Embedder, FakeEmbedder, OpenAIEmbedder
     from .postgres_processor import PostgresProcessor
+    from .rest_processor import RestProcessor
     from .s3_processor import S3Processor
 
     embedder: Embedder
@@ -71,7 +83,14 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
         pool,
         embedder,
         encryption_key=settings.credentials_encryption_key,
-        allow_private_hosts=settings.allow_private_db_hosts,
+        allow_private_hosts=settings.allow_private_hosts,
+    )
+
+    rest = RestProcessor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        allow_private_hosts=settings.allow_private_hosts,
     )
 
     def factory(job: ClaimedJob) -> Processor:
@@ -79,6 +98,8 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
             return s3
         if job.source_type == "POSTGRES":
             return postgres
+        if job.source_type == "REST":
+            return rest
         raise ConfigError(f"Unsupported source type {job.source_type}", code="unsupported_source_type")
 
     return factory

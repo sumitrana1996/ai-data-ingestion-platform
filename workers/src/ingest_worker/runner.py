@@ -54,6 +54,10 @@ class Worker:
                 bound.warning("job.attempts_exhausted")
                 return
 
+            if job.trigger == "TEST":
+                self._process_test(queue, job, bound)
+                return
+
             stop = threading.Event()
             heartbeat = threading.Thread(target=self._heartbeat, args=(job, stop), daemon=True)
             heartbeat.start()
@@ -63,7 +67,9 @@ class Worker:
                 bound.info("job.started", source_type=job.source_type, trigger=job.trigger)
 
                 reporter = _Reporter(queue, job)
-                counters = self.processor_factory(job).run(job, reporter)
+                processor = self.processor_factory(job)
+                queue.record_connector_version(job, getattr(processor, "connector_version", "unknown"))
+                counters = processor.run(job, reporter)
                 status = queue.complete(job, counters)
                 bound.info("job.finished", status=status, counters=counters)
             except LeaseLostError:
@@ -91,6 +97,27 @@ class Worker:
             finally:
                 stop.set()
                 heartbeat.join(timeout=5)
+
+    def _process_test(self, queue: JobQueue, job: ClaimedJob, bound: Any) -> None:
+        """Checks that a source can be reached and read, without changing the source or its index.
+
+        Unlike a sync, a failed test is final (no retries) and never pauses the source, so the user
+        sees the problem right away and can fix the configuration and test again.
+        """
+        try:
+            processor = self.processor_factory(job)
+            queue.record_connector_version(job, getattr(processor, "connector_version", "unknown"))
+            counters = processor.test(job)
+            queue.complete(job, counters)
+            bound.info("job.test_passed", counters=counters)
+        except LeaseLostError:
+            bound.info("job.lease_lost")
+        except JobError as err:
+            self._safe_fail(queue, job, err.code, str(err), None, None)
+            bound.info("job.test_failed", code=err.code)
+        except Exception as err:
+            bound.exception("job.test_unexpected_error")
+            self._safe_fail(queue, job, "internal_error", f"Unexpected worker error ({type(err).__name__})", None, None)
 
     @staticmethod
     def _safe_fail(

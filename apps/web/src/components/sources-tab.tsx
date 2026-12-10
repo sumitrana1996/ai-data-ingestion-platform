@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post } from '@/lib/api';
+import { describeTest, isFinished, type TestJob } from '@/lib/test-result';
+import { RestSourceForm } from './rest-source-form';
 
 interface Source {
   id: string;
@@ -18,6 +20,7 @@ interface Doc {
 }
 interface Job {
   id: string;
+  trigger: string;
   status: string;
   counters: Record<string, number>;
   error: { message?: string } | null;
@@ -42,7 +45,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
       const [s, d, j] = await Promise.all([
         api<{ data: Source[] }>(`/v1/sources${q}`),
         api<{ data: Doc[] }>(`/v1/documents${q}&limit=100`),
-        api<{ data: Job[] }>(`/v1/jobs${q}&limit=5`),
+        api<{ data: Job[] }>(`/v1/jobs${q}&limit=10`),
       ]);
       setSources(s.data);
       setDocs(d.data);
@@ -95,9 +98,9 @@ export function SourcesTab({ projectId }: { projectId: string }) {
     });
   };
 
-  const [db, setDb] = useState({ name: '', host: '', port: '5432', database: '', table: '', id_column: 'id', text_columns: '', title_column: '', username: '', password: '' });
+  const [db, setDb] = useState({ name: '', host: '', port: '5432', database: '', table: '', id_column: 'id', text_columns: '', title_column: '', watermark_column: '', username: '', password: '' });
   const setField = (k: keyof typeof db) => (e: React.ChangeEvent<HTMLInputElement>) => setDb({ ...db, [k]: e.target.value });
-  const dbReady = Object.entries(db).every(([k, v]) => k === 'title_column' || v.trim());
+  const dbReady = Object.entries(db).every(([k, v]) => k === 'title_column' || k === 'watermark_column' || v.trim());
 
   const connectDatabase = () =>
     run(async () => {
@@ -113,6 +116,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           id_column: db.id_column.trim(),
           text_columns: db.text_columns.split(',').map((c) => c.trim()).filter(Boolean),
           ...(db.title_column.trim() ? { title_column: db.title_column.trim() } : {}),
+          ...(db.watermark_column.trim() ? { watermark_column: db.watermark_column.trim(), sync_mode: 'incremental' } : {}),
         },
         credential: { username: db.username, password: db.password },
         schedule_minutes: 1440,
@@ -121,6 +125,25 @@ export function SourcesTab({ projectId }: { projectId: string }) {
     });
 
   const syncNow = (id: string) => run(() => post(`/v1/sources/${id}/sync`));
+
+  const [tests, setTests] = useState<Record<string, { ok: boolean; text: string }>>({});
+  async function testSource(id: string) {
+    setTests((t) => ({ ...t, [id]: { ok: true, text: 'Testing…' } }));
+    try {
+      const started = await post<{ id: string }>(`/v1/sources/${id}/test`);
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const job = await api<TestJob & { id: string }>(`/v1/jobs/${started.id}`);
+        if (isFinished(job.status)) {
+          setTests((t) => ({ ...t, [id]: describeTest(job) }));
+          return;
+        }
+      }
+      setTests((t) => ({ ...t, [id]: { ok: false, text: 'The test is taking too long; try again shortly' } }));
+    } catch (e) {
+      setTests((t) => ({ ...t, [id]: { ok: false, text: (e as Error).message } }));
+    }
+  }
 
   const uploadSources = sources.filter((s) => s.type === 'upload');
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
@@ -162,6 +185,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           <input value={db.id_column} onChange={setField('id_column')} placeholder="ID column" aria-label="ID column" />
           <input value={db.text_columns} onChange={setField('text_columns')} placeholder="Text columns, comma separated" aria-label="Text columns" />
           <input value={db.title_column} onChange={setField('title_column')} placeholder="Title column (optional)" aria-label="Title column" />
+          <input value={db.watermark_column} onChange={setField('watermark_column')} placeholder="Updated-at column (optional, syncs only changes)" aria-label="Watermark column" />
         </div>
         <div className="row" style={{ marginTop: 8 }}>
           <input value={db.username} onChange={setField('username')} placeholder="Username" aria-label="Username" autoComplete="off" />
@@ -169,6 +193,8 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           <button className="primary" disabled={busy || !dbReady} onClick={connectDatabase}>Connect</button>
         </div>
       </div>
+
+      <RestSourceForm projectId={projectId} busy={busy} run={run} />
 
       {sources.some((s) => s.type !== 'upload') && (
         <div className="card">
@@ -179,7 +205,12 @@ export function SourcesTab({ projectId }: { projectId: string }) {
                 <tr key={s.id}>
                   <td>{s.name}</td>
                   <td className="muted">{s.type}</td>
-                  <td><button className="link" disabled={busy} onClick={() => void syncNow(s.id)}>Sync now</button></td>
+                  <td>
+                    <button className="link" disabled={busy} onClick={() => void syncNow(s.id)}>Sync now</button>
+                    {' · '}
+                    <button className="link" onClick={() => void testSource(s.id)}>Test connection</button>
+                    {tests[s.id] && <div className={tests[s.id]!.ok ? 'muted' : 'bad'} role="status">{tests[s.id]!.text}</div>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -189,11 +220,11 @@ export function SourcesTab({ projectId }: { projectId: string }) {
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Recent syncs</h3>
-        {jobs.length === 0 ? <p className="muted">Nothing yet.</p> : (
+        {jobs.filter((j) => j.trigger !== 'TEST').length === 0 ? <p className="muted">Nothing yet.</p> : (
           <table>
             <thead><tr><th>Started</th><th>Status</th><th>Result</th></tr></thead>
             <tbody>
-              {jobs.map((j) => (
+              {jobs.filter((j) => j.trigger !== 'TEST').map((j) => (
                 <tr key={j.id}>
                   <td>{new Date(j.created_at).toLocaleString()}</td>
                   <td><span className={`badge ${j.status === 'FAILED' ? 'bad' : j.status === 'SUCCEEDED' ? 'ok' : ''}`}>{j.status}</span></td>

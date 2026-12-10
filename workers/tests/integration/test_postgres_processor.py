@@ -144,7 +144,7 @@ def test_records_checkpoint_and_idempotent_usage(env: Env, source_table: Any) ->
     state = env.db.conn.execute(
         "SELECT resource_key, checkpoint FROM source_sync_states WHERE source_id = %s", (env.ids["source"],)
     ).fetchone()
-    assert state == ("public.kb_articles", {"rows": 1})
+    assert state == ("public.kb_articles", {"rows": 1, "mode": "full"})
     usage = env.db.conn.execute(
         "SELECT metric, quantity FROM usage_records WHERE project_id = %s ORDER BY metric", (env.ids["project"],)
     ).fetchall()
@@ -215,3 +215,171 @@ def test_private_hosts_are_refused_unless_allowed(env: Env, source_table: Any) -
     with pytest.raises(ConfigError) as exc:
         strict.run(job, lambda _s, _c=None: None)
     assert exc.value.code == "db_host_not_allowed"
+
+
+def test_connection_test_reports_sample_and_estimate(env: Env, source_table: Any) -> None:
+    insert(source_table, [(1, "A", "alpha", None), (2, "B", "beta", None)])
+    source_table.execute("ANALYZE kb_articles")
+    job = ClaimedJob(
+        id=str(uuid.uuid4()),
+        organization_id=env.ids["org"],
+        project_id=env.ids["project"],
+        pipeline_id=env.ids["pipeline"],
+        attempts=1,
+        max_attempts=5,
+        trigger="TEST",
+        source_id=env.ids["source"],
+        source_type="POSTGRES",
+        source_config=env.config,
+        credential_id=env.credential_id,
+    )
+    result = env.processor.test(job)
+    assert result == {"ok": 1, "sample_rows": 2, "estimated_rows": 2, "over_row_limit": 0}
+    assert env.searchable() == {}  # nothing was indexed
+    over = env.processor.test(ClaimedJob(**{**job.__dict__, "source_config": {**env.config, "max_rows": 1}}))
+    assert over["over_row_limit"] == 1
+
+
+def test_connection_test_catches_a_wrong_column(env: Env) -> None:
+    job = ClaimedJob(
+        id=str(uuid.uuid4()),
+        organization_id=env.ids["org"],
+        project_id=env.ids["project"],
+        pipeline_id=env.ids["pipeline"],
+        attempts=1,
+        max_attempts=5,
+        trigger="TEST",
+        source_id=env.ids["source"],
+        source_type="POSTGRES",
+        source_config={**env.config, "text_columns": ["nope"]},
+        credential_id=env.credential_id,
+    )
+    with pytest.raises(ConfigError) as exc:
+        env.processor.test(job)
+    assert exc.value.code == "db_object_not_found"
+
+
+# ---- incremental sync with a watermark column ----
+
+
+@pytest.fixture
+def incremental(env: Env, source_table: Any) -> Env:
+    source_table.execute("ALTER TABLE kb_articles ADD COLUMN updated_at timestamptz")
+    env.config = {**env.config, "watermark_column": "updated_at"}
+    return env
+
+
+def put_row(conn: psycopg.Connection[Any], id_: int, body: str, at: str, title: str | None = None) -> None:
+    conn.execute(
+        "INSERT INTO kb_articles (id, title, body, updated_at) VALUES (%s, %s, %s, %s::timestamptz)"
+        " ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body,"
+        " updated_at = EXCLUDED.updated_at",
+        (id_, title or f"T{id_}", body, at),
+    )
+
+
+def checkpoint(env: Env) -> dict[str, Any]:
+    row = env.db.conn.execute(
+        "SELECT checkpoint FROM source_sync_states WHERE source_id = %s", (env.ids["source"],)
+    ).fetchone()
+    assert row is not None
+    return dict(row[0])
+
+
+def test_first_run_is_full_then_runs_read_only_what_changed(incremental: Env, source_table: Any) -> None:
+    put_row(source_table, 1, "alpha", "2026-01-01 10:00+00")
+    put_row(source_table, 2, "beta", "2026-01-02 10:00+00")
+    first = incremental.sync()
+    assert (first["indexed"], first["incremental"]) == (2, 0)
+    assert checkpoint(incremental)["mode"] == "full"
+
+    put_row(source_table, 3, "gamma", "2026-01-03 10:00+00")
+    put_row(source_table, 1, "alpha changed", "2026-01-04 10:00+00")
+    second = incremental.sync()
+    assert second["incremental"] == 1
+    # Row 2 is the boundary row (read again, skipped as unchanged); rows 1 and 3 changed.
+    assert (second["discovered"], second["indexed"], second["skipped"]) == (3, 2, 1)
+    assert set(incremental.searchable()) == {"1", "2", "3"}
+    assert checkpoint(incremental)["mode"] == "incremental"
+
+
+def test_unchanged_boundary_rows_are_reread_but_not_reembedded(incremental: Env, source_table: Any) -> None:
+    put_row(source_table, 1, "alpha", "2026-01-01 10:00+00")
+    incremental.sync()
+    again = incremental.sync()
+    assert again["incremental"] == 1
+    assert (again["discovered"], again["skipped"], again["indexed"]) == (1, 1, 0)
+
+
+def test_row_written_with_the_same_timestamp_after_a_run_is_not_missed(incremental: Env, source_table: Any) -> None:
+    put_row(source_table, 1, "alpha", "2026-01-01 10:00+00")
+    incremental.sync()
+    put_row(source_table, 2, "late arrival", "2026-01-01 10:00+00")
+    incremental.sync()
+    assert set(incremental.searchable()) == {"1", "2"}
+
+
+def test_incremental_runs_do_not_delete_but_the_periodic_full_refresh_does(incremental: Env, source_table: Any) -> None:
+    put_row(source_table, 1, "alpha", "2026-01-01 10:00+00")
+    put_row(source_table, 2, "beta", "2026-01-02 10:00+00")
+    incremental.sync()
+    source_table.execute("DELETE FROM kb_articles WHERE id = 1")
+    quick = incremental.sync()
+    assert (quick["incremental"], quick["deleted"]) == (1, 0)
+    assert set(incremental.searchable()) == {"1", "2"}  # deletions wait for the full refresh
+
+    incremental.db.conn.execute(
+        "UPDATE source_sync_states SET checkpoint = jsonb_set(checkpoint, '{last_full_at}', to_jsonb(%s::text))"
+        " WHERE source_id = %s",
+        ("2020-01-01T00:00:00+00:00", incremental.ids["source"]),
+    )
+    full = incremental.sync()
+    assert (full["incremental"], full["deleted"]) == (0, 1)
+    assert set(incremental.searchable()) == {"2"}
+
+
+def test_failed_run_does_not_advance_the_checkpoint(incremental: Env, source_table: Any) -> None:
+    put_row(source_table, 1, "alpha", "2026-01-01 10:00+00")
+    incremental.sync()
+    before = checkpoint(incremental)
+    put_row(source_table, 2, "beta", "2026-01-05 10:00+00")
+    with pytest.raises(ConfigError):
+        incremental.sync({**incremental.config, "text_columns": ["body"], "table": "missing"})
+    assert checkpoint(incremental) == before
+    assert incremental.sync()["indexed"] == 1  # the next good run still picks row 2 up
+
+
+def test_rows_with_a_null_watermark_are_caught_by_the_full_refresh(incremental: Env, source_table: Any) -> None:
+    source_table.execute("INSERT INTO kb_articles (id, title, body) VALUES (9, 'No stamp', 'never stamped')")
+    incremental.sync()
+    assert "9" in incremental.searchable()  # first pass is full
+
+
+@pytest.mark.parametrize(
+    "patch", [{"sync_mode": "incremental"}, {"sync_mode": "sometimes"}, {"watermark_column": "a b"}]
+)
+def test_bad_incremental_config_is_rejected(patch: dict[str, Any]) -> None:
+    from ingest_worker.postgres_processor import PostgresConfig
+
+    base = {"host": "h", "database": "d", "table": "t", "id_column": "id", "text_columns": ["b"]}
+    with pytest.raises(ConfigError):
+        PostgresConfig.parse({**base, **patch})
+
+
+def test_connection_test_checks_the_watermark_column_exists(incremental: Env) -> None:
+    job = ClaimedJob(
+        id=str(uuid.uuid4()),
+        organization_id=incremental.ids["org"],
+        project_id=incremental.ids["project"],
+        pipeline_id=incremental.ids["pipeline"],
+        attempts=1,
+        max_attempts=5,
+        trigger="TEST",
+        source_id=incremental.ids["source"],
+        source_type="POSTGRES",
+        source_config={**incremental.config, "watermark_column": "no_such_column"},
+        credential_id=incremental.credential_id,
+    )
+    with pytest.raises(ConfigError) as exc:
+        incremental.processor.test(job)
+    assert exc.value.code == "db_object_not_found"
