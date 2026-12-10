@@ -51,6 +51,12 @@ describe('postgres sources', () => {
     expect(res.body.config).toMatchObject({ watermark_column: 'updated_at', full_refresh_hours: 12 });
   });
 
+  it('records the connector version on the source', async () => {
+    const { create } = await setup();
+    const res = await create({ config, credential: { username: 'reader', password: 'pw' } }).expect(201);
+    expect(res.body.connector_version).toBe('1.0.0');
+  });
+
   it('stores the credential encrypted', async () => {
     const { create } = await setup();
     const res = await create({ config, credential: { username: 'reader', password: 'plain-text-pw' } }).expect(201);

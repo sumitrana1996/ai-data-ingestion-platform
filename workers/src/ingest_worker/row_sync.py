@@ -29,6 +29,9 @@ def render_record(title: str, fields: list[tuple[str, str | None]]) -> list[Bloc
 
 
 class RowSyncBase:
+    #: Bump when behaviour changes in a way that affects how saved configuration is interpreted.
+    connector_version = "1.0.0"
+
     def __init__(
         self,
         pool: ConnectionPool[Any],

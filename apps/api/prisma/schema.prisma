@@ -186,6 +186,8 @@ model DataSource {
   credentialId   String?      @map("credential_id") @db.Uuid
   status         SourceStatus @default(ACTIVE)
   statusReason   String?      @map("status_reason")
+  /// Connector version the source was created with. Configuration meaning is tied to it.
+  connectorVersion String     @default("1.0.0") @map("connector_version")
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -255,6 +257,8 @@ model IngestionJob {
   leaseUntil     DateTime?  @map("lease_until") @db.Timestamptz(3)
   /// Per-stage counters, for example {"discovered": 10, "indexed": 9, "failed": 1}.
   counters       Json       @default("{}")
+  /// Version of the connector code that ran this job, written by the worker when it starts.
+  connectorVersion String?  @map("connector_version")
   errorCode      String?    @map("error_code")
   errorMessage   String?    @map("error_message")
   startedAt      DateTime?  @map("started_at") @db.Timestamptz(3)

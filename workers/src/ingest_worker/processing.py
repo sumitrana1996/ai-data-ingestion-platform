@@ -38,6 +38,9 @@ class Processor(Protocol):
 class PlaceholderProcessor:
     """Walks the stages without touching any data. Replaced per source type in step 3."""
 
+    #: Bump when behaviour changes in a way that affects how saved configuration is interpreted.
+    connector_version = "1.0.0"
+
     def run(self, job: ClaimedJob, report: StageReporter) -> Counters:
         counters: Counters = {"discovered": 0, "processed": 0, "indexed": 0, "skipped": 0, "failed": 0}
         report("EXTRACTING", counters)

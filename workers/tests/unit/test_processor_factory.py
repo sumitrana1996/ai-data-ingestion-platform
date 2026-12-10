@@ -51,3 +51,13 @@ def test_file_size_limit_comes_from_settings() -> None:
         make_job()
     )
     assert processor.max_file_bytes == 5 * 1024 * 1024
+
+
+def test_every_processor_declares_a_connector_version() -> None:
+    factory = build_processor_factory(settings(EMBEDDINGS_PROVIDER="fake"), object())
+    job = make_job()
+    versions = {
+        t: factory(type(job)(**{**job.__dict__, "source_type": t})).connector_version  # type: ignore[attr-defined]
+        for t in ("S3", "UPLOAD", "POSTGRES", "REST")
+    }
+    assert versions == {"S3": "1.0.0", "UPLOAD": "1.0.0", "POSTGRES": "1.1.0", "REST": "1.0.0"}
