@@ -7,6 +7,7 @@ connects, redirects are refused, and responses are size-capped.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import httpx
@@ -22,6 +23,10 @@ def read_body(client: httpx.Client, method: str, url: str, service: str, **kwarg
         with client.stream(method, url, **kwargs) as response:
             if response.status_code == 404:
                 raise ConfigError(f"{service} could not find the requested content", code=f"{slug}_not_found")
+            if response.status_code == 403 and response.headers.get("x-ratelimit-remaining") == "0":
+                reset = response.headers.get("x-ratelimit-reset", "")
+                wait = max(1.0, float(reset) - time.time()) if reset.isdigit() else None
+                raise TransientError(f"{service} rate limit reached", code=f"{slug}_rate_limited", retry_after=wait)
             map_http_status(response)
             data = bytearray()
             for chunk in response.iter_bytes():
