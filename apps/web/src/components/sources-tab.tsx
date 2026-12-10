@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post } from '@/lib/api';
+import { RestSourceForm } from './rest-source-form';
 
 interface Source {
   id: string;
@@ -169,6 +170,8 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           <button className="primary" disabled={busy || !dbReady} onClick={connectDatabase}>Connect</button>
         </div>
       </div>
+
+      <RestSourceForm projectId={projectId} busy={busy} run={run} />
 
       {sources.some((s) => s.type !== 'upload') && (
         <div className="card">

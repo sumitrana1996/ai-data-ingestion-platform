@@ -53,6 +53,7 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
     source types are handled by the S3 processor."""
     from .embeddings import Embedder, FakeEmbedder, OpenAIEmbedder
     from .postgres_processor import PostgresProcessor
+    from .rest_processor import RestProcessor
     from .s3_processor import S3Processor
 
     embedder: Embedder
@@ -71,7 +72,14 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
         pool,
         embedder,
         encryption_key=settings.credentials_encryption_key,
-        allow_private_hosts=settings.allow_private_db_hosts,
+        allow_private_hosts=settings.allow_private_hosts,
+    )
+
+    rest = RestProcessor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        allow_private_hosts=settings.allow_private_hosts,
     )
 
     def factory(job: ClaimedJob) -> Processor:
@@ -79,6 +87,8 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
             return s3
         if job.source_type == "POSTGRES":
             return postgres
+        if job.source_type == "REST":
+            return rest
         raise ConfigError(f"Unsupported source type {job.source_type}", code="unsupported_source_type")
 
     return factory
