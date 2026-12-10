@@ -63,6 +63,7 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
     """Chooses the processor for a job's source type. Uploads are stored in S3 by the API, so both
     source types are handled by the S3 processor."""
     from .confluence_processor import ConfluenceProcessor
+    from .drive_processor import DriveProcessor
     from .embeddings import Embedder, FakeEmbedder, OpenAIEmbedder
     from .mysql_processor import MysqlProcessor
     from .notion_processor import NotionProcessor
@@ -117,6 +118,13 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
         allow_private_hosts=settings.allow_private_hosts,
     )
 
+    drive = DriveProcessor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        allow_private_hosts=settings.allow_private_hosts,
+    )
+
     def factory(job: ClaimedJob) -> Processor:
         if job.source_type in ("S3", "UPLOAD"):
             return s3
@@ -126,6 +134,8 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
             return notion
         if job.source_type == "CONFLUENCE":
             return confluence
+        if job.source_type == "GOOGLE_DRIVE":
+            return drive
         if job.source_type == "MYSQL":
             return mysql
         if job.source_type == "REST":
