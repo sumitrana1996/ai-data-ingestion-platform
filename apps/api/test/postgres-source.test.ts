@@ -233,3 +233,79 @@ describe('google drive sources', () => {
     expect(res.body.error.code).toBe('validation_error');
   });
 });
+
+describe('slack sources', () => {
+  const cred = { token: 'xoxb-1234567890-abcdef' };
+
+  it('creates a source with an encrypted token and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'slack', project_id: project.id, name: 'Chat', config: { days: 14, channel_ids: ['C0123ABCD'] }, credential: cred })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'slack', has_credential: true, config: { days: 14, channel_ids: ['C0123ABCD'] } });
+    expect(JSON.stringify(res.body)).not.toContain('xoxb-1234567890');
+  });
+
+  it('defaults to an empty config', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'slack', project_id: project.id, name: 'Chat', credential: cred })
+      .expect(201);
+    expect(res.body.config).toEqual({});
+  });
+
+  it.each([
+    [{ config: { days: 0 } }],
+    [{ config: { days: 366 } }],
+    [{ config: { channel_ids: ['general'] } }],
+    [{ credential: { token: 'short' } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'slack', project_id: project.id, name: 'Chat', credential: cred, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+});
+
+describe('github sources', () => {
+  const config = { repos: ['acme/app', 'acme/docs'], include: ['docs'] };
+  const cred = { token: 'ghp_abcdefghijklmnop' };
+
+  it('creates a source with an encrypted token and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'github', project_id: project.id, name: 'Code', config, credential: cred })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'github', has_credential: true, config });
+    expect(JSON.stringify(res.body)).not.toContain('ghp_abcdefghijklmnop');
+  });
+
+  it.each([
+    [{ config: {} }],
+    [{ config: { repos: [] } }],
+    [{ config: { repos: ['not-a-repo'] } }],
+    [{ config: { repos: ['a/b/c'] } }],
+    [{ config: { repos: ['acme/app'], include: ['code'] } }],
+    [{ config: { repos: ['acme/app'], api_url: 'nope' } }],
+    [{ credential: { token: 'short' } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'github', project_id: project.id, name: 'Code', config, credential: cred, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+});

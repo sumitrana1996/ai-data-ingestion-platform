@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_SOURCES, buildAppSource, driveFolderId, isReady, parseServiceAccount } from './app-sources';
+import { APP_SOURCES, buildAppSource, driveFolderId, isReady, parseServiceAccount, splitList } from './app-sources';
 
 const byType = (t: string) => APP_SOURCES.find((a) => a.type === t)!;
 
@@ -42,6 +42,34 @@ describe('app sources', () => {
     expect(parseServiceAccount('[]')).toBeNull();
     expect(parseServiceAccount('null')).toBeNull();
     expect(parseServiceAccount('{"client_email": 1, "private_key": "k"}')).toBeNull();
+  });
+  it('builds a Slack source with optional channels and days', () => {
+    const slack = byType('slack');
+    expect(buildAppSource(slack, 'p1', 'Chat', { token: ' xoxb-123 ' }).config).toEqual({});
+    const body = buildAppSource(slack, 'p1', 'Chat', { token: 'xoxb-123', channels: 'C0123ABCD, C0456EFGH', days: '14' });
+    expect(body.config).toEqual({ channel_ids: ['C0123ABCD', 'C0456EFGH'], days: 14 });
+    expect(body.credential).toEqual({ token: 'xoxb-123' });
+    expect(isReady(slack, { token: 'xoxb-123', days: '0' })).toBe(false);
+    expect(isReady(slack, { token: 'xoxb-123', days: '400' })).toBe(false);
+    expect(isReady(slack, { token: 'xoxb-123', days: 'abc' })).toBe(false);
+    expect(isReady(slack, { token: 'xoxb-123', days: '7' })).toBe(true);
+    expect(isReady(slack, { token: '', days: '' })).toBe(false);
+  });
+  it('builds a GitHub source and validates repository names', () => {
+    const github = byType('github');
+    const body = buildAppSource(github, 'p1', 'Code', { repos: 'acme/app,\nacme/docs ', token: ' ghp_x ' });
+    expect(body.config).toEqual({ repos: ['acme/app', 'acme/docs'] });
+    expect(body.credential).toEqual({ token: 'ghp_x' });
+    const enterprise = buildAppSource(github, 'p1', 'Code', { repos: 'a/b', token: 't', api_url: ' https://gh.example.com/api/v3 ' });
+    expect(enterprise.config).toEqual({ repos: ['a/b'], api_url: 'https://gh.example.com/api/v3' });
+    expect(isReady(github, { repos: 'acme/app', token: 'ghp_x' })).toBe(true);
+    expect(isReady(github, { repos: 'not-a-repo', token: 'ghp_x' })).toBe(false);
+    expect(isReady(github, { repos: 'a/b/c', token: 'ghp_x' })).toBe(false);
+    expect(isReady(github, { repos: '', token: 'ghp_x' })).toBe(false);
+  });
+  it('splits lists on commas and whitespace', () => {
+    expect(splitList(undefined)).toEqual([]);
+    expect(splitList(' a, b\n c ,,')).toEqual(['a', 'b', 'c']);
   });
   it('is ready only when every required field is filled', () => {
     expect(isReady(byType('notion'), { token: '' })).toBe(false);

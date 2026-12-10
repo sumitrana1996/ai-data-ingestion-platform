@@ -128,6 +128,37 @@ const createBody = z.discriminatedUnion('type', [
     schedule_minutes: schedule,
   }),
   z.object({
+    type: z.literal('slack'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    /** Without channel_ids, every channel the bot has been invited to is indexed. */
+    config: z
+      .object({
+        channel_ids: z.array(z.string().regex(/^[CG][A-Z0-9]{2,20}$/)).max(500).optional(),
+        days: z.number().int().min(1).max(365).optional(),
+        max_messages: z.number().int().min(1).max(200_000).optional(),
+      })
+      .default({}),
+    /** A bot token (xoxb-...) from the Slack app. */
+    credential: z.object({ token: z.string().min(10).max(500) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
+    type: z.literal('github'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    config: z.object({
+      repos: z.array(z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)).min(1).max(50),
+      include: z.array(z.enum(['docs', 'issues'])).min(1).max(2).optional(),
+      /** For GitHub Enterprise Server, for example https://github.example.com/api/v3. */
+      api_url: z.string().url().max(500).optional(),
+      max_items: z.number().int().min(1).max(100_000).optional(),
+    }),
+    /** A personal access token with read access to the repositories. */
+    credential: z.object({ token: z.string().min(10).max(500) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
     type: z.literal('rest'),
     project_id: uuid.optional(),
     name: z.string().trim().min(1).max(100),
@@ -174,7 +205,7 @@ const createBody = z.discriminatedUnion('type', [
   }),
 ]);
 
-const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE', google_drive: 'GOOGLE_DRIVE' } as const;
+const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE', google_drive: 'GOOGLE_DRIVE', slack: 'SLACK', github: 'GITHUB' } as const;
 
 const listQuery = z.object({ project_id: uuid.optional() });
 
