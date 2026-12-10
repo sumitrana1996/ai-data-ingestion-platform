@@ -36,6 +36,7 @@ enum SourceType {
   S3
   POSTGRES
   REST
+  MYSQL
 
   @@map("source_type")
 }

@@ -71,6 +71,23 @@ const createBody = z.discriminatedUnion('type', [
     schedule_minutes: schedule,
   }),
   z.object({
+    type: z.literal('mysql'),
+    project_id: uuid.optional(),
+    name: z.string().trim().min(1).max(100),
+    config: z.object({
+      host: z.string().trim().min(1).max(253),
+      port: z.number().int().min(1).max(65535).default(3306),
+      database: z.string().regex(identifier),
+      table: z.string().regex(identifier),
+      id_column: z.string().regex(identifier),
+      text_columns: z.array(z.string().regex(identifier)).min(1).max(20),
+      title_column: z.string().regex(identifier).optional(),
+    }),
+    /** Use a read-only database user. */
+    credential: z.object({ username: z.string().min(1), password: z.string().min(1) }),
+    schedule_minutes: schedule,
+  }),
+  z.object({
     type: z.literal('rest'),
     project_id: uuid.optional(),
     name: z.string().trim().min(1).max(100),
@@ -117,7 +134,7 @@ const createBody = z.discriminatedUnion('type', [
   }),
 ]);
 
-const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST' } as const;
+const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL' } as const;
 
 const listQuery = z.object({ project_id: uuid.optional() });
 

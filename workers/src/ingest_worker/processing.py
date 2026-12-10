@@ -63,6 +63,7 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
     """Chooses the processor for a job's source type. Uploads are stored in S3 by the API, so both
     source types are handled by the S3 processor."""
     from .embeddings import Embedder, FakeEmbedder, OpenAIEmbedder
+    from .mysql_processor import MysqlProcessor
     from .postgres_processor import PostgresProcessor
     from .rest_processor import RestProcessor
     from .s3_processor import S3Processor
@@ -93,11 +94,20 @@ def build_processor_factory(settings: Any, pool: Any) -> ProcessorFactory:
         allow_private_hosts=settings.allow_private_hosts,
     )
 
+    mysql = MysqlProcessor(
+        pool,
+        embedder,
+        encryption_key=settings.credentials_encryption_key,
+        allow_private_hosts=settings.allow_private_hosts,
+    )
+
     def factory(job: ClaimedJob) -> Processor:
         if job.source_type in ("S3", "UPLOAD"):
             return s3
         if job.source_type == "POSTGRES":
             return postgres
+        if job.source_type == "MYSQL":
+            return mysql
         if job.source_type == "REST":
             return rest
         raise ConfigError(f"Unsupported source type {job.source_type}", code="unsupported_source_type")

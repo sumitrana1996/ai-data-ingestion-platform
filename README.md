@@ -121,3 +121,7 @@ Embeddings use `EMBEDDINGS_PROVIDER=fake` locally (no key needed, not for produc
 ## Connector versions
 
 Every source records the connector version it was created with (`connector_version` on the source), and every job records the version of the connector code that ran it (`connector_version` on the job), so you can see which behaviour produced an index. Versions are bumped when behaviour changes. Saved configurations are never silently reinterpreted: a change that would alter what an existing configuration means must ship with an explicit migration. Current versions: S3 and uploads 1.0.0, Postgres 1.1.0 (added incremental sync, fully backward compatible), REST 1.0.0.
+
+## MySQL / MariaDB source
+
+`POST /v1/sources` with `type: "mysql"`, a `config` (`host`, `port` default 3306, `database`, `table`, `id_column`, `text_columns`, optional `title_column`) and a `credential` (`username`, `password`) indexes each row of a table as one document, with the same safety rules as the Postgres source (read-only session, TLS required, public addresses only, row limit). Version 1 reads the whole table each run and removes rows that are gone; there is no watermark mode yet. TLS is used without certificate or hostname verification, because the driver cannot verify a hostname while connecting to the pinned address.

@@ -18,7 +18,7 @@ const body = z.object({
   filters: z
     .object({
       source_ids: z.array(uuid).max(20).optional(),
-      source_types: z.array(z.enum(['upload', 's3', 'postgres', 'rest'])).max(4).optional(),
+      source_types: z.array(z.enum(['upload', 's3', 'postgres', 'rest', 'mysql'])).max(5).optional(),
     })
     .optional(),
 });
@@ -44,7 +44,7 @@ export class SearchController {
       query: input.query,
       topK: input.top_k,
       sourceIds: input.filters?.source_ids,
-      sourceTypes: input.filters?.source_types?.map((t) => ({ upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST' } as const)[t]),
+      sourceTypes: input.filters?.source_types?.map((t) => ({ upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL' } as const)[t]),
     });
     await this.prisma.usageRecord.create({
       data: {

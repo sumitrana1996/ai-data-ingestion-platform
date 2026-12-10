@@ -83,6 +83,17 @@ jobs:
     name: Worker (lint, types, tests)
     runs-on: ubuntu-latest
     services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: ingest_test
+          MARIADB_USER: reader
+          MARIADB_PASSWORD: readerpw
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 3s --health-retries 20
       postgres:
         image: pgvector/pgvector:pg16
         env:

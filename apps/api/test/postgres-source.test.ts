@@ -101,3 +101,42 @@ describe('postgres sources', () => {
       .expect(200);
   });
 });
+
+describe('mysql sources', () => {
+  const my = { host: 'db.example.com', database: 'app', table: 'articles', id_column: 'id', text_columns: ['title', 'body'] };
+
+  it('creates a source with the default port, encrypts the password and never returns it', async () => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'mysql', project_id: project.id, name: 'Shop', config: my, credential: { username: 'reader', password: 'my-secret-pw' } })
+      .expect(201);
+    expect(res.body).toMatchObject({ type: 'mysql', has_credential: true, config: { port: 3306, table: 'articles' } });
+    expect(JSON.stringify(res.body)).not.toContain('my-secret-pw');
+  });
+
+  it.each([
+    [{ config: { ...my, table: 'a`b' } }],
+    [{ config: { ...my, database: 'app.evil' } }],
+    [{ config: { ...my, text_columns: [] } }],
+    [{ credential: undefined }],
+  ])('rejects invalid input %j', async (patch) => {
+    const { admin, project } = await setup();
+    const res = await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'mysql', project_id: project.id, name: 'Shop', config: my, credential: { username: 'u', password: 'p' }, ...patch })
+      .expect(400);
+    expect(res.body.error.code).toBe('validation_error');
+  });
+
+  it('can be filtered in search', async () => {
+    const { admin, project } = await setup();
+    await http
+      .post('/v1/search')
+      .set('Authorization', admin)
+      .send({ query: 'x', project_id: project.id, filters: { source_types: ['mysql'] } })
+      .expect(200);
+  });
+});
