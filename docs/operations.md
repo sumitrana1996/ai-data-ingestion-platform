@@ -49,7 +49,7 @@ ON CONFLICT (organization_id) DO UPDATE
 SET max_documents = EXCLUDED.max_documents, max_searches_per_month = EXCLUDED.max_searches_per_month, updated_at = now();
 ```
 
-Changes take effect on the next request or job; nothing needs a restart. Reaching a limit answers `403` with code `quota_exceeded` and `details` of `{quota, limit, used}`. `GET /v1/quotas` (scope `usage:read`) shows an organization's limits and current usage.
+Changes take effect on the next request or job; nothing needs a restart. Reaching a limit answers `403` with code `quota_exceeded` and `details` of `{quota, limit, used}`. `GET /v1/quotas` (scope `usage:read`) shows an organization's limits and current usage, and the dashboard's "Usage & limits" tab shows the same with a warning from 80% used.
 
 The document limit is checked when a job starts, so a single sync that begins just under the limit can finish somewhat over it. A full index also stops syncs that would only update or remove documents, so free space by deleting documents or sources, or raise the limit. Set `QUOTA_MAX_DOCUMENTS` the same on the API and the worker. Searches over the monthly limit are refused rather than billed, and the count is the number of `searches` usage records this month.
 
