@@ -95,6 +95,33 @@ export function SourcesTab({ projectId }: { projectId: string }) {
     });
   };
 
+  const [db, setDb] = useState({ name: '', host: '', port: '5432', database: '', table: '', id_column: 'id', text_columns: '', title_column: '', username: '', password: '' });
+  const setField = (k: keyof typeof db) => (e: React.ChangeEvent<HTMLInputElement>) => setDb({ ...db, [k]: e.target.value });
+  const dbReady = Object.entries(db).every(([k, v]) => k === 'title_column' || v.trim());
+
+  const connectDatabase = () =>
+    run(async () => {
+      await post('/v1/sources', {
+        type: 'postgres',
+        project_id: projectId,
+        name: db.name,
+        config: {
+          host: db.host.trim(),
+          port: Number(db.port),
+          database: db.database.trim(),
+          table: db.table.trim(),
+          id_column: db.id_column.trim(),
+          text_columns: db.text_columns.split(',').map((c) => c.trim()).filter(Boolean),
+          ...(db.title_column.trim() ? { title_column: db.title_column.trim() } : {}),
+        },
+        credential: { username: db.username, password: db.password },
+        schedule_minutes: 1440,
+      });
+      setDb({ ...db, name: '', password: '' });
+    });
+
+  const syncNow = (id: string) => run(() => post(`/v1/sources/${id}/sync`));
+
   const uploadSources = sources.filter((s) => s.type === 'upload');
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
 
@@ -120,6 +147,45 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           </div>
         )}
       </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Connect a Postgres table</h3>
+        <p className="muted">Each row becomes one searchable document, refreshed daily. Use a read-only database user; the connection requires TLS.</p>
+        <div className="row">
+          <input value={db.name} onChange={setField('name')} placeholder="Source name" aria-label="Source name" />
+          <input value={db.host} onChange={setField('host')} placeholder="Host" aria-label="Host" />
+          <input value={db.port} onChange={setField('port')} placeholder="Port" aria-label="Port" style={{ minWidth: 70, width: 80 }} />
+          <input value={db.database} onChange={setField('database')} placeholder="Database" aria-label="Database" />
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <input value={db.table} onChange={setField('table')} placeholder="Table" aria-label="Table" />
+          <input value={db.id_column} onChange={setField('id_column')} placeholder="ID column" aria-label="ID column" />
+          <input value={db.text_columns} onChange={setField('text_columns')} placeholder="Text columns, comma separated" aria-label="Text columns" />
+          <input value={db.title_column} onChange={setField('title_column')} placeholder="Title column (optional)" aria-label="Title column" />
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <input value={db.username} onChange={setField('username')} placeholder="Username" aria-label="Username" autoComplete="off" />
+          <input type="password" value={db.password} onChange={setField('password')} placeholder="Password" aria-label="Password" autoComplete="new-password" />
+          <button className="primary" disabled={busy || !dbReady} onClick={connectDatabase}>Connect</button>
+        </div>
+      </div>
+
+      {sources.some((s) => s.type !== 'upload') && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Connected sources</h3>
+          <table>
+            <tbody>
+              {sources.filter((s) => s.type !== 'upload').map((s) => (
+                <tr key={s.id}>
+                  <td>{s.name}</td>
+                  <td className="muted">{s.type}</td>
+                  <td><button className="link" disabled={busy} onClick={() => void syncNow(s.id)}>Sync now</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Recent syncs</h3>

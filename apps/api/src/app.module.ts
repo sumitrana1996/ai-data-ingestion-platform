@@ -1,4 +1,5 @@
 import { type DynamicModule, MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
+import { RateLimitGuard } from './common/rate-limit.js';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ApiKeysController } from './api-keys/api-keys.controller.js';
 import { AuditService } from './audit/audit.service.js';
@@ -50,6 +51,7 @@ export class AppModule implements NestModule {
         { provide: ObjectStorage, useFactory: () => new S3ObjectStorage(config) },
         SearchService,
         { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_GUARD, useClass: RateLimitGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
         PrismaService,
         AuditService,

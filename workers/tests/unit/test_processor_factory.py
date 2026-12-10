@@ -25,11 +25,19 @@ def test_s3_and_upload_sources_use_the_s3_processor_with_the_chosen_embedder() -
         assert processor.embedder.dimensions == 32
 
 
+def test_postgres_sources_use_the_postgres_processor() -> None:
+    from ingest_worker.postgres_processor import PostgresProcessor
+
+    job = make_job()
+    factory = build_processor_factory(settings(EMBEDDINGS_PROVIDER="fake"), object())
+    assert isinstance(factory(type(job)(**{**job.__dict__, "source_type": "POSTGRES"})), PostgresProcessor)
+
+
 def test_unknown_source_types_are_a_config_error() -> None:
     factory = build_processor_factory(settings(EMBEDDINGS_PROVIDER="fake"), object())
     job = make_job()
     with pytest.raises(ConfigError):
-        factory(type(job)(**{**job.__dict__, "source_type": "POSTGRES"}))
+        factory(type(job)(**{**job.__dict__, "source_type": "SALESFORCE"}))
 
 
 def test_openai_provider_requires_a_key() -> None:

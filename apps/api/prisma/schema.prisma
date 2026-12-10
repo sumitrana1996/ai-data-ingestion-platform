@@ -34,6 +34,7 @@ enum Role {
 enum SourceType {
   UPLOAD
   S3
+  POSTGRES
 
   @@map("source_type")
 }
