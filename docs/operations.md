@@ -23,6 +23,12 @@ Postgres holds everything that matters: tenants, sources, encrypted credentials,
 
 Rate limit counters live in Redis when `REDIS_URL` is set (docker compose sets it), so every API instance shares one limit per caller and route. Without `REDIS_URL` they are per API process, and with several instances the real limit is higher by the instance count. Redis only holds short-lived counters (each key expires after the one-minute window), so it needs no persistence or backups. If Redis is slow or unreachable the API keeps serving and counts in memory per instance, logging a warning at most every 30 seconds; it never rejects requests because Redis is down. For AWS use ElastiCache for Redis (a `redis://` or `rediss://` URL).
 
+## Metrics, dashboards and alarms
+
+Set `METRICS_TOKEN` (16+ characters) and the API serves Prometheus metrics at `GET /metrics` for scrapers that send it as a bearer token; without a token the endpoint does not exist. Keep it reachable from inside your network only. It reports the queue (jobs by status, how long the oldest ready job has waited), worker health (jobs whose lease nobody renews), jobs finished in the last hour by status, paused sources, and request timings by route (so search latency has its own series), plus standard process metrics. Queue and job numbers come from the database, so they are correct whichever API instance is scraped and the worker needs no port.
+
+`deploy/monitoring/` has a scrape example, alert rules (queue backlog, workers down, job failure rate, paused sources, API down, 5xx rate, search p95, database errors) and a Grafana dashboard; its README covers AWS. A test checks that every metric those files use is really exposed. If the database cannot be read, `/metrics` still answers, the database-backed numbers keep their last values, and `ingest_metrics_collect_errors_total` rises, which has its own alert.
+
 ## Per-organization quotas
 
 Four limits apply to every organization, all unlimited by default:
@@ -65,4 +71,4 @@ Limitations: JSON responses only, GET only, no OAuth flows, and no incremental s
 
 ## Not yet in place
 
-Dashboards and alarms (queue depth, job failure rate, p95 search latency), and automatic secret rotation.
+Automatic secret rotation, and a usage and limits page in the dashboard.
