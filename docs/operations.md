@@ -55,7 +55,7 @@ The document limit is checked when a job starts, so a single sync that begins ju
 
 ## Managing sources and projects
 
-- `PATCH /v1/sources/:id` changes the name, the schedule (`schedule_minutes`, 5 to 10080, or `null` for manual only), the status (`ACTIVE` or `PAUSED`) and replaces the stored credential. Credentials are validated like at creation, stored encrypted and never returned. A source's configuration (bucket, table, URL and so on) cannot be edited; create a new source instead.
+- `PATCH /v1/sources/:id` changes the name, the schedule (`schedule_minutes`, 5 to 10080, or `null` for manual only), the status (`ACTIVE` or `PAUSED`) and replaces the stored credential. Credentials are validated like at creation, stored encrypted and never returned. Sending `config` replaces the source's settings (bucket, table, URL and so on) and is validated like at creation; incremental sync checkpoints are cleared so the next sync starts afresh, and it removes documents that no longer match. Upload sources have no editable settings.
 - `DELETE /v1/sources/:id` cancels the source's running jobs, removes its documents, search index entries, sync history and credential, and deletes uploaded files from object storage (best effort; a failure is logged).
 - `PATCH` and `DELETE /v1/projects/:id` rename or delete a project and everything in it, including API keys. Both are for signed-in dashboard users only, not API keys. Usage records and the audit log are kept.
 - The dashboard exposes all of this: source rows (pause, resume, edit, replace credentials, delete), retry and cancel on sync jobs, an S3 form, and a Project settings tab.
