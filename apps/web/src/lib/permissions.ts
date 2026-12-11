@@ -1,0 +1,38 @@
+export interface Me {
+  user: { id: string; email: string | null; name: string | null };
+  organization: { id: string; name: string; slug: string };
+  role: 'owner' | 'admin' | 'member';
+  scopes: string[];
+}
+
+export type Tab = 'sources' | 'search' | 'keys' | 'usage' | 'team' | 'activity' | 'settings';
+
+const TABS: { tab: Tab; label: string; scope: string | null }[] = [
+  { tab: 'sources', label: 'Sources & documents', scope: null },
+  { tab: 'search', label: 'Search', scope: 'search:query' },
+  { tab: 'keys', label: 'API keys', scope: 'keys:write' },
+  { tab: 'usage', label: 'Usage & limits', scope: 'usage:read' },
+  { tab: 'team', label: 'Team', scope: 'members:read' },
+  { tab: 'activity', label: 'Activity', scope: 'audit:read' },
+  { tab: 'settings', label: 'Project settings', scope: 'projects:write' },
+];
+
+export const can = (me: Pick<Me, 'scopes'> | null, scope: string): boolean => Boolean(me?.scopes.includes(scope));
+
+/** The tabs this user may open, in display order. Without a profile (still loading) only the basics show. */
+export function visibleTabs(me: Pick<Me, 'scopes'> | null): { tab: Tab; label: string }[] {
+  return TABS.filter((t) => t.scope === null || can(me, t.scope)).map(({ tab, label }) => ({ tab, label }));
+}
+
+export function describeActor(actor: string, members: { user_id: string; name: string | null; email: string | null }[]): string {
+  if (actor.startsWith('api_key:')) return 'API key';
+  const id = actor.replace(/^user:/, '');
+  const m = members.find((x) => x.user_id === id);
+  return m?.name || m?.email || 'A team member';
+}
+
+/** "source.update" becomes "Source update". */
+export function describeAction(action: string): string {
+  const text = action.replace(/[._]/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

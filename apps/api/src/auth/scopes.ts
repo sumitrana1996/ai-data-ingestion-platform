@@ -14,6 +14,8 @@ export const SCOPES = [
   'documents:write',
   'search:query',
   'usage:read',
+  'members:read',
+  'audit:read',
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post } from '@/lib/api';
 import { describeTest, isFinished, type TestJob } from '@/lib/test-result';
 import { canCancel, canRetry, describeJob } from '@/lib/source-management';
+import { type Me, can } from '@/lib/permissions';
 import { AppSourceForm } from './app-source-form';
 import { S3SourceForm } from './s3-source-form';
 import { SourceRow, type ManagedSource } from './source-row';
@@ -29,7 +30,10 @@ interface Job {
 
 const ACTIVE = new Set(['QUEUED', 'RUNNING', 'EXTRACTING', 'NORMALIZING', 'INDEXING']);
 
-export function SourcesTab({ projectId }: { projectId: string }) {
+export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null }) {
+  const canWrite = can(me, 'sources:write');
+  const canWriteDocs = can(me, 'documents:write');
+  const canWriteJobs = can(me, 'jobs:write');
   const [sources, setSources] = useState<Source[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -152,6 +156,8 @@ export function SourcesTab({ projectId }: { projectId: string }) {
   return (
     <>
       {message && <p className="bad" role="alert">{message}</p>}
+      {canWrite && (
+        <>
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Upload files</h3>
         {uploadSources.length === 0 ? (
@@ -217,6 +223,8 @@ export function SourcesTab({ projectId }: { projectId: string }) {
       <S3SourceForm projectId={projectId} busy={busy} run={run} />
 
       <RestSourceForm projectId={projectId} busy={busy} run={run} />
+        </>
+      )}
 
       {sources.some((s) => s.type !== 'upload') && (
         <div className="card">
@@ -224,7 +232,15 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           <table>
             <tbody>
               {sources.filter((s) => s.type !== 'upload').map((s) => (
-                <SourceRow key={s.id} source={s} busy={busy} run={run} onSync={() => void syncNow(s.id)} onTest={() => void testSource(s.id)} testResult={tests[s.id]} />
+                canWrite ? (
+                  <SourceRow key={s.id} source={s} busy={busy} run={run} onSync={() => void syncNow(s.id)} onTest={() => void testSource(s.id)} testResult={tests[s.id]} />
+                ) : (
+                  <tr key={s.id}>
+                    <td>{s.name}<div className="muted">{s.type}</div></td>
+                    <td>{s.status !== 'ACTIVE' && <span className="badge bad">{s.status}</span>}</td>
+                    <td><button className="link" disabled={busy || s.status === 'PAUSED'} onClick={() => void syncNow(s.id)}>Sync now</button></td>
+                  </tr>
+                )
               ))}
             </tbody>
           </table>
@@ -244,8 +260,8 @@ export function SourcesTab({ projectId }: { projectId: string }) {
                   <td><span className={`badge ${j.status === 'FAILED' ? 'bad' : j.status === 'SUCCEEDED' ? 'ok' : ''}`}>{j.status}</span></td>
                   <td className={j.error ? 'bad' : 'muted'}>{describeJob(j)}</td>
                   <td>
-                    {canRetry(j) && <button className="link" disabled={busy} onClick={() => void run(() => post(`/v1/jobs/${j.id}/retry`))}>Retry</button>}
-                    {canCancel(j) && <button className="link" disabled={busy} onClick={() => void run(() => post(`/v1/jobs/${j.id}/cancel`))}>Cancel</button>}
+                    {canWriteJobs && canRetry(j) && <button className="link" disabled={busy} onClick={() => void run(() => post(`/v1/jobs/${j.id}/retry`))}>Retry</button>}
+                    {canWriteJobs && canCancel(j) && <button className="link" disabled={busy} onClick={() => void run(() => post(`/v1/jobs/${j.id}/cancel`))}>Cancel</button>}
                   </td>
                 </tr>
               ))}
@@ -266,7 +282,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
                   <td className="muted">{sourceName(d.source_id)}</td>
                   <td className="muted">{new Date(d.updated_at).toLocaleString()}</td>
                   <td>
-                    {sources.find((s) => s.id === d.source_id)?.type === 'upload' && (
+                    {canWriteDocs && sources.find((s) => s.id === d.source_id)?.type === 'upload' && (
                       <button className="link" disabled={busy} onClick={() => confirm(`Delete ${d.title ?? 'this document'}?`) && void run(() => api(`/v1/documents/${d.id}`, { method: 'DELETE' }))}>
                         Delete
                       </button>

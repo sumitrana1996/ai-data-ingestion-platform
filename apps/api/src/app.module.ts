@@ -26,6 +26,7 @@ import { JobsController } from './jobs/jobs.controller.js';
 import { JobsService } from './jobs/jobs.service.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { ProjectAccess } from './projects/project-access.service.js';
+import { AccountController } from './account/account.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
 import { SourcesController } from './sources/sources.controller.js';
 
@@ -40,6 +41,7 @@ export class AppModule implements NestModule {
       module: AppModule,
       controllers: [
         HealthController,
+        AccountController,
         ProjectsController,
         ApiKeysController,
         SourcesController,
