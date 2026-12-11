@@ -60,6 +60,14 @@ The document limit is checked when a job starts, so a single sync that begins ju
 - `PATCH` and `DELETE /v1/projects/:id` rename or delete a project and everything in it, including API keys. Both are for signed-in dashboard users only, not API keys. Usage records and the audit log are kept.
 - The dashboard exposes all of this: source rows (pause, resume, edit, replace credentials, delete), retry and cancel on sync jobs, an S3 form, and a Project settings tab.
 
+## Team, roles and activity
+
+Clerk owns people: invitations, role changes and removal happen in its organization menu in the dashboard header. The platform mirrors each person's role when they sign in. Admins and owners can do everything; members can search, run syncs and read sources, jobs, documents and usage.
+
+- `GET /v1/me` returns the signed-in user's role and scopes; the dashboard uses it to hide what the user cannot do.
+- `GET /v1/members` (admins) lists mirrored members. People appear after their first sign-in.
+- `GET /v1/audit-logs` (admins) lists who changed what, newest first. Page with `before` set to the previous page's `next_before`; filter with `action`. These three endpoints are for signed-in users only, never API keys.
+
 ## Postgres connector safety
 
 Customers choose the database address, so the worker treats it as untrusted: the connection is read-only with a statement timeout, TLS is required, the host must resolve to public addresses only (so a source cannot reach your VPC, metadata endpoint or database), and identifiers are validated and quoted. `ALLOW_PRIVATE_HOSTS=true` disables the address check and is for local development only. Never set it in staging or production.

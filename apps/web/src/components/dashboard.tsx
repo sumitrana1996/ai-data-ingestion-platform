@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/api';
+import { type Me, type Tab, can, visibleTabs } from '@/lib/permissions';
+import { ActivityTab } from './activity-tab';
 import { ProjectSettings } from './project-settings';
+import { TeamTab } from './team-tab';
 import { KeysTab } from './keys-tab';
 import { SearchTab } from './search-tab';
 import { SourcesTab } from './sources-tab';
@@ -13,14 +16,13 @@ export interface Project {
   name: string;
 }
 
-type Tab = 'sources' | 'search' | 'keys' | 'usage' | 'settings';
-
 export function Dashboard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [projectId, setProjectId] = useState('');
   const [tab, setTab] = useState<Tab>('sources');
   const [error, setError] = useState('');
   const [name, setName] = useState('');
+  const [me, setMe] = useState<Me | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -33,6 +35,7 @@ export function Dashboard() {
   }, []);
   useEffect(() => {
     void load();
+    api<Me>('/v1/me').then(setMe, (e: Error) => setError(e.message));
   }, [load]);
 
   async function createProject() {
@@ -48,6 +51,9 @@ export function Dashboard() {
 
   if (error) return <p className="bad">{error}</p>;
   if (!projects) return <p className="muted">Loading…</p>;
+  if (projects.length === 0 && me && !can(me, 'projects:write')) {
+    return <div className="card"><p>There are no projects yet. Ask an admin of {me.organization.name} to create one.</p></div>;
+  }
   if (projects.length === 0) {
     return (
       <div className="card">
@@ -71,18 +77,25 @@ export function Dashboard() {
             <option key={p.id} value={p.id}>{p.name}</option>
           ))}
         </select>
+        {can(me, 'projects:write') && (
+          <>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New project name" aria-label="New project name" />
+            <button disabled={!name.trim()} onClick={createProject}>Add project</button>
+          </>
+        )}
+        {me && <span className="muted">You are {me.role === 'admin' ? 'an' : 'a'} {me.role}</span>}
       </div>
       <nav className="tabs" role="tablist">
-        {(['sources', 'search', 'keys', 'usage', 'settings'] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-            {{ sources: 'Sources & documents', search: 'Search', keys: 'API keys', usage: 'Usage & limits', settings: 'Project settings' }[t]}
-          </button>
+        {visibleTabs(me).map(({ tab: t, label }) => (
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{label}</button>
         ))}
       </nav>
-      {tab === 'sources' && <SourcesTab key={projectId} projectId={projectId} />}
+      {tab === 'sources' && <SourcesTab key={projectId} projectId={projectId} me={me} />}
       {tab === 'search' && <SearchTab key={projectId} projectId={projectId} />}
       {tab === 'keys' && <KeysTab key={projectId} projectId={projectId} />}
-      {tab === 'settings' && (
+      {tab === 'team' && can(me, 'members:read') && <TeamTab />}
+      {tab === 'activity' && can(me, 'audit:read') && <ActivityTab />}
+      {tab === 'settings' && can(me, 'projects:write') && (
         <ProjectSettings
           key={projectId}
           project={projects.find((p) => p.id === projectId) ?? projects[0]!}
