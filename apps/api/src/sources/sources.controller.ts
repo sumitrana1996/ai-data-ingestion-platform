@@ -219,6 +219,15 @@ const credentialSchemas = new Map<string, z.ZodType>(
   }),
 );
 
+/** Config schema of each source type, taken from the create schema so both always agree. */
+const configSchemas = new Map<string, z.ZodType>(
+  createBody.options.flatMap((option) => {
+    const shape = option.shape as Record<string, z.ZodType | undefined>;
+    const type = (option.shape.type as z.ZodLiteral<string>).value;
+    return shape['config'] ? [[type, shape['config']] as [string, z.ZodType]] : [];
+  }),
+);
+
 const updateBody = z
   .object({
     name: z.string().trim().min(1).max(100),
@@ -226,6 +235,8 @@ const updateBody = z
     schedule_minutes: z.number().int().min(5).max(7 * 24 * 60).nullable(),
     /** PAUSED stops scheduled and manual syncs; ACTIVE resumes them. */
     status: z.enum(['ACTIVE', 'PAUSED']),
+    /** Replaces the whole configuration (bucket, table, URL and so on), in the same shape as when the source was created. */
+    config: z.record(z.string(), z.unknown()),
     /** Replaces the stored credential, in the same shape as when the source was created. */
     credential: z.unknown(),
   })
@@ -391,8 +402,8 @@ export class SourcesController {
   }
 
   /**
-   * Changes a source's name, schedule, status or credential. Settings such as a bucket or table are fixed
-   * once a source exists: create a new source for those, so existing documents keep a clear origin.
+   * Changes a source's name, schedule, status, settings or credential. Sending `config` replaces all of the
+   * settings and restarts incremental sync from scratch; documents are reconciled by the next sync.
    */
   @Patch(':sourceId')
   @RequireScope('sources:write')
@@ -403,6 +414,12 @@ export class SourcesController {
     if (!pipeline) throw ApiError.notFound('Pipeline');
     if (source.type === 'UPLOAD' && input.schedule_minutes) {
       throw ApiError.badRequest('Upload sources are synced when files are uploaded; they have no schedule');
+    }
+    let config: unknown;
+    if (input.config !== undefined) {
+      const schema = configSchemas.get(source.type.toLowerCase());
+      if (!schema) throw ApiError.badRequest('Upload sources have no settings to change');
+      config = parse(schema, input.config);
     }
     let credential: unknown;
     if (input.credential !== undefined) {
@@ -417,6 +434,11 @@ export class SourcesController {
       if (input.status !== undefined) {
         data['status'] = input.status;
         data['statusReason'] = input.status === 'PAUSED' ? 'Paused by a user' : null;
+      }
+      if (config !== undefined) {
+        data['config'] = config;
+        // Checkpoints (such as an incremental watermark) belong to the old settings, so the next sync starts afresh.
+        await tx.sourceSyncState.deleteMany({ where: { sourceId: source.id } });
       }
       if (credential !== undefined) {
         const encryptedSecret = this.cipher.encrypt(JSON.stringify(credential));
@@ -440,7 +462,7 @@ export class SourcesController {
         principal,
         'source.update',
         `source:${source.id}`,
-        { fields: Object.keys(input), credential_replaced: credential !== undefined },
+        { fields: Object.keys(input), config_changed: config !== undefined, credential_replaced: credential !== undefined },
         tx,
       );
     });

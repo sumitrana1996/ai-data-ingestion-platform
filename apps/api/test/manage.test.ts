@@ -116,6 +116,36 @@ describe('updating a source', () => {
   });
 });
 
+describe('changing a source\'s settings', () => {
+  it('replaces the config, validates it like creation, and resets sync checkpoints', async () => {
+    const { auth, github } = await org();
+    const source = await github();
+    await prisma.sourceSyncState.create({
+      data: { organizationId: (await prisma.dataSource.findUniqueOrThrow({ where: { id: source.id } })).organizationId, sourceId: source.id, resourceKey: 'acme/app', checkpoint: { since: 'x' } },
+    });
+    const res = await http
+      .patch(`/v1/sources/${source.id}`)
+      .set('Authorization', auth)
+      .send({ config: { repos: ['acme/app', 'acme/docs'] } })
+      .expect(200);
+    expect(res.body.config.repos).toEqual(['acme/app', 'acme/docs']);
+    expect(res.body.has_credential).toBe(true);
+    expect(await prisma.sourceSyncState.count({ where: { sourceId: source.id } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: 'source.update', target: `source:${source.id}` } })).toBe(1);
+  });
+
+  it('rejects an invalid config, and any config for upload sources', async () => {
+    const { auth, upload, github } = await org();
+    const source = await github();
+    const files = await upload();
+    await http.patch(`/v1/sources/${source.id}`).set('Authorization', auth).send({ config: { repos: ['not a repo'] } }).expect(400);
+    await http.patch(`/v1/sources/${source.id}`).set('Authorization', auth).send({ config: {} }).expect(400);
+    await http.patch(`/v1/sources/${files.id}`).set('Authorization', auth).send({ config: { bucket: 'other-bucket' } }).expect(400);
+    const unchanged = await http.get(`/v1/sources/${source.id}`).set('Authorization', auth).expect(200);
+    expect(unchanged.body.config.repos).toEqual(['acme/app']);
+  });
+});
+
 describe('deleting a source', () => {
   it('removes its documents, jobs and credential, cancels running work, and frees the source quota', async () => {
     const { auth, project, github } = await org();

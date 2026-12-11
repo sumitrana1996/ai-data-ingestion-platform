@@ -73,3 +73,37 @@ describe('jobs', () => {
     expect(describeJob({ status: 'SUCCEEDED', counters: { indexed: 3 }, error: null })).toBe('3 indexed, 0 unchanged, 0 failed');
   });
 });
+
+import { buildConfig, configFields, configReady, configToForm } from './source-management';
+
+describe('config editing', () => {
+  it('has settings for every type except uploads', () => {
+    for (const t of ['s3', 'postgres', 'mysql', 'notion', 'confluence', 'google_drive', 'slack', 'github', 'rest']) expect(configFields(t).length).toBeGreaterThan(0);
+    expect(configFields('upload')).toEqual([]);
+  });
+  it('shows stored values as text, lists joined', () => {
+    expect(configToForm('github', { repos: ['a/b', 'c/d'], max_items: 5 })).toMatchObject({ repos: 'a/b, c/d', max_items: '5', api_url: '' });
+  });
+  it('applies edits, keeps fields the form does not cover, and drops cleared optional ones', () => {
+    const current = { host: 'db', port: 5432, database: 'd', schema: 'public', table: 't', id_column: 'id', text_columns: ['a'], sslmode: 'verify-full', title_column: 'name' };
+    const form = { ...configToForm('postgres', current), host: 'db2', text_columns: 'a, b', title_column: '' };
+    const { title_column: _dropped, ...rest } = current;
+    expect(buildConfig('postgres', current, form)).toEqual({ ...rest, host: 'db2', text_columns: ['a', 'b'] });
+  });
+  it('switches postgres to incremental when a watermark is set and back when cleared', () => {
+    const base = { host: 'h', port: 1, database: 'd', table: 't', id_column: 'id', text_columns: ['a'] };
+    const on = buildConfig('postgres', base, { ...configToForm('postgres', base), watermark_column: 'updated_at' });
+    expect(on).toMatchObject({ watermark_column: 'updated_at', sync_mode: 'incremental' });
+    const off = buildConfig('postgres', on, { ...configToForm('postgres', on), watermark_column: '' });
+    expect(off).not.toHaveProperty('watermark_column');
+    expect(off).not.toHaveProperty('sync_mode');
+  });
+  it('requires required fields and positive whole numbers', () => {
+    const f = configToForm('github', { repos: ['a/b'] });
+    expect(configReady('github', f)).toBe(true);
+    expect(configReady('github', { ...f, repos: '' })).toBe(false);
+    expect(configReady('github', { ...f, max_items: '1.5' })).toBe(false);
+    expect(configReady('github', { ...f, max_items: '0' })).toBe(false);
+    expect(configReady('upload', {})).toBe(false);
+  });
+});

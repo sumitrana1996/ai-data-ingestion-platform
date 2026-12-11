@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import {
-  SCHEDULE_OPTIONS, buildCredential, credentialFields, credentialReady, describeSchedule, scheduleValue,
+  SCHEDULE_OPTIONS, buildConfig, buildCredential, configFields, configReady, configToForm, credentialFields, credentialReady, describeSchedule, scheduleValue,
 } from '@/lib/source-management';
 
 export interface ManagedSource {
@@ -12,6 +12,7 @@ export interface ManagedSource {
   type: string;
   status: string;
   status_reason: string | null;
+  config: Record<string, unknown>;
   has_credential: boolean;
   pipeline: { id: string; schedule_minutes: number | null } | null;
 }
@@ -32,6 +33,8 @@ export function SourceRow({
   const [mode, setMode] = useState<'view' | 'edit' | 'credential'>('view');
   const [name, setName] = useState(source.name);
   const [schedule, setSchedule] = useState(String(source.pipeline?.schedule_minutes ?? ''));
+  const [settings, setSettings] = useState(() => configToForm(source.type, source.config));
+  const settingFields = configFields(source.type);
   const [secret, setSecret] = useState<Record<string, string>>({});
   const patch = (body: unknown) => run(async () => { await api(`/v1/sources/${source.id}`, { method: 'PATCH', body: JSON.stringify(body) }); setMode('view'); setSecret({}); });
   const paused = source.status === 'PAUSED';
@@ -54,7 +57,7 @@ export function SourceRow({
         {' · '}
         <button className="link" disabled={busy} onClick={() => void patch({ status: paused ? 'ACTIVE' : 'PAUSED' })}>{paused ? 'Resume' : 'Pause'}</button>
         {' · '}
-        <button className="link" onClick={() => setMode(mode === 'edit' ? 'view' : 'edit')}>Edit</button>
+        <button className="link" onClick={() => { setSettings(configToForm(source.type, source.config)); setName(source.name); setMode(mode === 'edit' ? 'view' : 'edit'); }}>Edit</button>
         {fields.length > 0 && (<>{' · '}<button className="link" onClick={() => setMode(mode === 'credential' ? 'view' : 'credential')}>Replace credentials</button></>)}
         {' · '}
         <button
@@ -71,7 +74,39 @@ export function SourceRow({
             <select value={schedule} onChange={(e) => setSchedule(e.target.value)} aria-label={`Schedule of ${source.name}`}>
               {SCHEDULE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
-            <button className="primary" disabled={busy || !name.trim()} onClick={() => void patch({ name: name.trim(), schedule_minutes: scheduleValue(schedule) })}>Save</button>
+          </div>
+        )}
+        {mode === 'edit' && settingFields.length > 0 && (
+          <div style={{ marginTop: 8 }}>
+            <div className="muted">Changing settings restarts incremental syncs from scratch. Documents that no longer match are removed on the next sync.</div>
+            <div className="row" style={{ marginTop: 4 }}>
+              {settingFields.map((f) => (
+                <input
+                  key={f.key}
+                  value={settings[f.key] ?? ''}
+                  onChange={(e) => setSettings({ ...settings, [f.key]: e.target.value })}
+                  placeholder={f.kind === 'list' ? `${f.label}, comma separated` : f.label}
+                  aria-label={`${f.label} of ${source.name}`}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        {mode === 'edit' && (
+          <div style={{ marginTop: 8 }}>
+            <button
+              className="primary"
+              disabled={busy || !name.trim() || (settingFields.length > 0 && !configReady(source.type, settings))}
+              onClick={() =>
+                void patch({
+                  name: name.trim(),
+                  schedule_minutes: scheduleValue(schedule),
+                  ...(settingFields.length > 0 ? { config: buildConfig(source.type, source.config, settings) } : {}),
+                })
+              }
+            >
+              Save
+            </button>
           </div>
         )}
         {mode === 'credential' && (
