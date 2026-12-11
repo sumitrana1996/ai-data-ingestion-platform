@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/api';
+import { ProjectSettings } from './project-settings';
 import { KeysTab } from './keys-tab';
 import { SearchTab } from './search-tab';
 import { SourcesTab } from './sources-tab';
@@ -12,7 +13,7 @@ export interface Project {
   name: string;
 }
 
-type Tab = 'sources' | 'search' | 'keys' | 'usage';
+type Tab = 'sources' | 'search' | 'keys' | 'usage' | 'settings';
 
 export function Dashboard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -72,15 +73,27 @@ export function Dashboard() {
         </select>
       </div>
       <nav className="tabs" role="tablist">
-        {(['sources', 'search', 'keys', 'usage'] as const).map((t) => (
+        {(['sources', 'search', 'keys', 'usage', 'settings'] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-            {{ sources: 'Sources & documents', search: 'Search', keys: 'API keys', usage: 'Usage & limits' }[t]}
+            {{ sources: 'Sources & documents', search: 'Search', keys: 'API keys', usage: 'Usage & limits', settings: 'Project settings' }[t]}
           </button>
         ))}
       </nav>
       {tab === 'sources' && <SourcesTab key={projectId} projectId={projectId} />}
       {tab === 'search' && <SearchTab key={projectId} projectId={projectId} />}
       {tab === 'keys' && <KeysTab key={projectId} projectId={projectId} />}
+      {tab === 'settings' && (
+        <ProjectSettings
+          key={projectId}
+          project={projects.find((p) => p.id === projectId) ?? projects[0]!}
+          onRenamed={load}
+          onDeleted={() => {
+            setProjectId('');
+            setTab('sources');
+            void load();
+          }}
+        />
+      )}
       {tab === 'usage' && <UsageTab key={projectId} projectId={projectId} />}
     </>
   );

@@ -3,15 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post } from '@/lib/api';
 import { describeTest, isFinished, type TestJob } from '@/lib/test-result';
+import { canCancel, canRetry, describeJob } from '@/lib/source-management';
 import { AppSourceForm } from './app-source-form';
+import { S3SourceForm } from './s3-source-form';
+import { SourceRow, type ManagedSource } from './source-row';
 import { RestSourceForm } from './rest-source-form';
 
-interface Source {
-  id: string;
-  name: string;
-  type: string;
-  status: string;
-}
+type Source = ManagedSource;
 interface Doc {
   id: string;
   source_id: string;
@@ -22,13 +20,14 @@ interface Doc {
 interface Job {
   id: string;
   trigger: string;
+  pipeline_id: string;
   status: string;
   counters: Record<string, number>;
-  error: { message?: string } | null;
+  error: { code?: string; message?: string } | null;
   created_at: string;
 }
 
-const ACTIVE = new Set(['QUEUED', 'RUNNING']);
+const ACTIVE = new Set(['QUEUED', 'RUNNING', 'EXTRACTING', 'NORMALIZING', 'INDEXING']);
 
 export function SourcesTab({ projectId }: { projectId: string }) {
   const [sources, setSources] = useState<Source[]>([]);
@@ -147,6 +146,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
   }
 
   const uploadSources = sources.filter((s) => s.type === 'upload');
+  const pipelineSource = (id: string) => sources.find((s) => s.pipeline?.id === id)?.name ?? '';
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
 
   return (
@@ -168,6 +168,13 @@ export function SourcesTab({ projectId }: { projectId: string }) {
             </select>
             <input ref={fileInput} type="file" multiple accept=".txt,.md,.html,.htm,.pdf,.docx" disabled={busy} onChange={(e) => void upload(e.target.files)} />
             <span className="muted">txt, md, html, pdf, docx</span>
+            <button
+              className="link bad"
+              disabled={busy || !uploadTo}
+              onClick={() => confirm('Delete this upload source and all its files and documents? This cannot be undone.') && void run(async () => { await api(`/v1/sources/${uploadTo}`, { method: 'DELETE' }); setUploadTo(''); })}
+            >
+              Delete source
+            </button>
           </div>
         )}
       </div>
@@ -207,6 +214,8 @@ export function SourcesTab({ projectId }: { projectId: string }) {
 
       <AppSourceForm projectId={projectId} busy={busy} run={run} />
 
+      <S3SourceForm projectId={projectId} busy={busy} run={run} />
+
       <RestSourceForm projectId={projectId} busy={busy} run={run} />
 
       {sources.some((s) => s.type !== 'upload') && (
@@ -215,16 +224,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
           <table>
             <tbody>
               {sources.filter((s) => s.type !== 'upload').map((s) => (
-                <tr key={s.id}>
-                  <td>{s.name}</td>
-                  <td className="muted">{s.type}</td>
-                  <td>
-                    <button className="link" disabled={busy} onClick={() => void syncNow(s.id)}>Sync now</button>
-                    {' · '}
-                    <button className="link" onClick={() => void testSource(s.id)}>Test connection</button>
-                    {tests[s.id] && <div className={tests[s.id]!.ok ? 'muted' : 'bad'} role="status">{tests[s.id]!.text}</div>}
-                  </td>
-                </tr>
+                <SourceRow key={s.id} source={s} busy={busy} run={run} onSync={() => void syncNow(s.id)} onTest={() => void testSource(s.id)} testResult={tests[s.id]} />
               ))}
             </tbody>
           </table>
@@ -235,14 +235,17 @@ export function SourcesTab({ projectId }: { projectId: string }) {
         <h3 style={{ marginTop: 0 }}>Recent syncs</h3>
         {jobs.filter((j) => j.trigger !== 'TEST').length === 0 ? <p className="muted">Nothing yet.</p> : (
           <table>
-            <thead><tr><th>Started</th><th>Status</th><th>Result</th></tr></thead>
+            <thead><tr><th>Started</th><th>Source</th><th>Status</th><th>Result</th><th /></tr></thead>
             <tbody>
               {jobs.filter((j) => j.trigger !== 'TEST').map((j) => (
                 <tr key={j.id}>
                   <td>{new Date(j.created_at).toLocaleString()}</td>
+                  <td className="muted">{pipelineSource(j.pipeline_id)}</td>
                   <td><span className={`badge ${j.status === 'FAILED' ? 'bad' : j.status === 'SUCCEEDED' ? 'ok' : ''}`}>{j.status}</span></td>
-                  <td className="muted">
-                    {j.error?.message ?? `${j.counters.indexed ?? 0} indexed, ${j.counters.skipped ?? 0} unchanged, ${j.counters.failed ?? 0} failed`}
+                  <td className={j.error ? 'bad' : 'muted'}>{describeJob(j)}</td>
+                  <td>
+                    {canRetry(j) && <button className="link" disabled={busy} onClick={() => void run(() => post(`/v1/jobs/${j.id}/retry`))}>Retry</button>}
+                    {canCancel(j) && <button className="link" disabled={busy} onClick={() => void run(() => post(`/v1/jobs/${j.id}/cancel`))}>Cancel</button>}
                   </td>
                 </tr>
               ))}

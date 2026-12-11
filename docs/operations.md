@@ -53,6 +53,13 @@ Changes take effect on the next request or job; nothing needs a restart. Reachin
 
 The document limit is checked when a job starts, so a single sync that begins just under the limit can finish somewhat over it. A full index also stops syncs that would only update or remove documents, so free space by deleting documents or sources, or raise the limit. Set `QUOTA_MAX_DOCUMENTS` the same on the API and the worker. Searches over the monthly limit are refused rather than billed, and the count is the number of `searches` usage records this month.
 
+## Managing sources and projects
+
+- `PATCH /v1/sources/:id` changes the name, the schedule (`schedule_minutes`, 5 to 10080, or `null` for manual only), the status (`ACTIVE` or `PAUSED`) and replaces the stored credential. Credentials are validated like at creation, stored encrypted and never returned. A source's configuration (bucket, table, URL and so on) cannot be edited; create a new source instead.
+- `DELETE /v1/sources/:id` cancels the source's running jobs, removes its documents, search index entries, sync history and credential, and deletes uploaded files from object storage (best effort; a failure is logged).
+- `PATCH` and `DELETE /v1/projects/:id` rename or delete a project and everything in it, including API keys. Both are for signed-in dashboard users only, not API keys. Usage records and the audit log are kept.
+- The dashboard exposes all of this: source rows (pause, resume, edit, replace credentials, delete), retry and cancel on sync jobs, an S3 form, and a Project settings tab.
+
 ## Postgres connector safety
 
 Customers choose the database address, so the worker treats it as untrusted: the connection is read-only with a statement timeout, TLS is required, the host must resolve to public addresses only (so a source cannot reach your VPC, metadata endpoint or database), and identifiers are validated and quoted. `ALLOW_PRIVATE_HOSTS=true` disables the address check and is for local development only. Never set it in staging or production.

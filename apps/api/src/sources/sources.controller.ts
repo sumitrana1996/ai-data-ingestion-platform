@@ -1,5 +1,5 @@
 import { QuotaService } from '../quotas/quota.service.js';
-import { Body, Controller, Get, Headers, Inject, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Logger, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -13,7 +13,7 @@ import { APP_CONFIG, type AppConfig } from '../config.js';
 import { ObjectStorage } from '../storage/object-storage.js';
 import { CredentialsCipher } from '../crypto/credentials-cipher.js';
 import type { DataSource, Pipeline } from '../generated/prisma/client.js';
-import { JobsService, toJobJson } from '../jobs/jobs.service.js';
+import { ACTIVE_STATUSES, JobsService, toJobJson } from '../jobs/jobs.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
 
@@ -210,6 +210,28 @@ const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'R
 
 const listQuery = z.object({ project_id: uuid.optional() });
 
+/** Credential schema of each source type, taken from the create schema so both always agree. */
+const credentialSchemas = new Map<string, z.ZodType>(
+  createBody.options.flatMap((option) => {
+    const shape = option.shape as Record<string, z.ZodType | undefined>;
+    const type = (option.shape.type as z.ZodLiteral<string>).value;
+    return shape['credential'] ? [[type, shape['credential']] as [string, z.ZodType]] : [];
+  }),
+);
+
+const updateBody = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    /** Minutes between scheduled syncs; null stops scheduled syncs. */
+    schedule_minutes: z.number().int().min(5).max(7 * 24 * 60).nullable(),
+    /** PAUSED stops scheduled and manual syncs; ACTIVE resumes them. */
+    status: z.enum(['ACTIVE', 'PAUSED']),
+    /** Replaces the stored credential, in the same shape as when the source was created. */
+    credential: z.unknown(),
+  })
+  .partial()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Send at least one field to change');
+
 type SourceWithPipeline = DataSource & { pipelines: Pipeline[] };
 
 function toSourceJson(s: SourceWithPipeline) {
@@ -366,6 +388,94 @@ export class SourcesController {
     const { job } = await this.jobs.enqueue(principal, { ...pipeline, projectId: source.projectId }, 'TEST', undefined);
     res.status(202);
     return toJobJson(job);
+  }
+
+  /**
+   * Changes a source's name, schedule, status or credential. Settings such as a bucket or table are fixed
+   * once a source exists: create a new source for those, so existing documents keep a clear origin.
+   */
+  @Patch(':sourceId')
+  @RequireScope('sources:write')
+  async update(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string, @Body() body: unknown) {
+    const input = parse(updateBody, body);
+    const source = await this.load(principal, sourceId);
+    const pipeline = source.pipelines[0];
+    if (!pipeline) throw ApiError.notFound('Pipeline');
+    if (source.type === 'UPLOAD' && input.schedule_minutes) {
+      throw ApiError.badRequest('Upload sources are synced when files are uploaded; they have no schedule');
+    }
+    let credential: unknown;
+    if (input.credential !== undefined) {
+      const schema = credentialSchemas.get(source.type.toLowerCase());
+      if (!schema) throw ApiError.badRequest('This source type has no credential');
+      credential = parse(schema, input.credential);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const data: Record<string, unknown> = {};
+      if (input.name !== undefined) data['name'] = input.name;
+      if (input.status !== undefined) {
+        data['status'] = input.status;
+        data['statusReason'] = input.status === 'PAUSED' ? 'Paused by a user' : null;
+      }
+      if (credential !== undefined) {
+        const encryptedSecret = this.cipher.encrypt(JSON.stringify(credential));
+        if (source.credentialId) {
+          await tx.connectorCredential.update({ where: { id: source.credentialId }, data: { encryptedSecret } });
+        } else {
+          const created = await tx.connectorCredential.create({
+            data: { organizationId: source.organizationId, provider: source.type.toLowerCase(), encryptedSecret },
+          });
+          data['credentialId'] = created.id;
+        }
+      }
+      if (Object.keys(data).length > 0) await tx.dataSource.update({ where: { id: source.id }, data });
+      if (input.schedule_minutes !== undefined) {
+        await tx.pipeline.update({
+          where: { id: pipeline.id },
+          data: { scheduleMinutes: input.schedule_minutes, nextRunAt: input.schedule_minutes ? new Date() : null },
+        });
+      }
+      await this.audit.record(
+        principal,
+        'source.update',
+        `source:${source.id}`,
+        { fields: Object.keys(input), credential_replaced: credential !== undefined },
+        tx,
+      );
+    });
+    return toSourceJson(await this.load(principal, sourceId));
+  }
+
+  /**
+   * Removes a source with its pipeline, jobs, documents, chunks and embeddings, its stored credential and,
+   * for upload sources, the uploaded files. Running jobs are cancelled first.
+   */
+  @Delete(':sourceId')
+  @HttpCode(204)
+  @RequireScope('sources:write')
+  async remove(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string): Promise<void> {
+    const source = await this.load(principal, sourceId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.ingestionJob.updateMany({
+        where: { pipelineId: { in: source.pipelines.map((p) => p.id) }, status: { in: [...ACTIVE_STATUSES] } },
+        data: { status: 'CANCELLED', finishedAt: new Date(), leaseOwner: null, leaseUntil: null },
+      });
+      await tx.dataSource.delete({ where: { id: source.id } });
+      if (source.credentialId) await tx.connectorCredential.deleteMany({ where: { id: source.credentialId } });
+      await this.audit.record(principal, 'source.delete', `source:${source.id}`, { type: source.type.toLowerCase() }, tx);
+    });
+    if (source.type === 'UPLOAD') {
+      const prefix = (source.config as { prefix?: string }).prefix;
+      if (prefix) {
+        try {
+          await this.storage.deletePrefix(prefix);
+        } catch (err) {
+          // The source is already gone; leftover files are harmless but worth knowing about.
+          new Logger('Sources').warn(`Could not delete uploaded files for ${source.id}: ${(err as Error).message}`);
+        }
+      }
+    }
   }
 
   private async load(principal: Principal, sourceId: string): Promise<SourceWithPipeline> {
