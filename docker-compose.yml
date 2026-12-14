@@ -6,11 +6,11 @@ name: ingest
 x-app-env: &app-env
   DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ingest
   CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?set CREDENTIALS_ENCRYPTION_KEY in .env}
-  S3_ENDPOINT: http://minio:9000
+  S3_ENDPOINT: http://s3:8333
   S3_REGION: ${S3_REGION:-us-east-1}
   S3_BUCKET: ${S3_BUCKET:-ingest-artifacts}
-  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
-  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-localdev}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-localdevsecret}
   EMBEDDINGS_PROVIDER: ${EMBEDDINGS_PROVIDER:-fake}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
@@ -44,28 +44,38 @@ services:
       timeout: 3s
       retries: 20
 
-  minio:
-    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
-    command: server /data --console-address ":9001"
+  # S3-compatible object storage (SeaweedFS). MinIO's free images were removed from Docker Hub and Quay.
+  s3:
+    image: chrislusf/seaweedfs:latest
+    restart: unless-stopped
+    
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '{"identities":[{"name":"ingest","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$S3_KEY" "$$S3_SECRET" > /tmp/s3.json &&
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -master.volumeSizeLimitMB=128 -volume.max=30 -ip=s3
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-minioadmin}
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [miniodata:/data]
+      S3_KEY: ${S3_ACCESS_KEY_ID:-localdev}
+      S3_SECRET: ${S3_SECRET_ACCESS_KEY:-localdevsecret}
+    volumes: [s3data:/data]
+    ports: ["8333:8333"]
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8333"]
       interval: 5s
       timeout: 3s
-      retries: 20
+      retries: 40
 
-  # Creates the artifacts bucket in MinIO once.
-  minio-setup:
-    image: quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z
+  # Creates the artifacts bucket once.
+  s3-setup:
+    image: amazon/aws-cli:latest
     depends_on:
-      minio: { condition: service_healthy }
+      s3: { condition: service_healthy }
     environment:
-      MC_HOST_local: http://${S3_ACCESS_KEY_ID:-minioadmin}:${S3_SECRET_ACCESS_KEY:-minioadmin}@minio:9000
-    command: ["mb", "--ignore-existing", "local/${S3_BUCKET:-ingest-artifacts}"]
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-localdev}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-localdevsecret}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["aws --endpoint-url http://s3:8333 s3 mb s3://${S3_BUCKET:-ingest-artifacts} || aws --endpoint-url http://s3:8333 s3 ls s3://${S3_BUCKET:-ingest-artifacts}"]
 
   migrate:
     build: { context: ., dockerfile: apps/api/Dockerfile, target: migrate }
@@ -104,16 +114,16 @@ services:
     build: { context: ., dockerfile: workers/Dockerfile }
     environment:
       <<: *app-env
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-localdev}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-localdevsecret}
       ALLOW_PRIVATE_HOSTS: ${ALLOW_PRIVATE_HOSTS:-false}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
       WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-120}
     depends_on:
       migrate: { condition: service_completed_successfully }
-      minio-setup: { condition: service_completed_successfully }
+      s3-setup: { condition: service_completed_successfully }
     stop_grace_period: 60s
 
 volumes:
   pgdata:
-  miniodata:
+  s3data:

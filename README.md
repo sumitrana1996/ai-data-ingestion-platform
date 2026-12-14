@@ -33,9 +33,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
-This starts Postgres with pgvector, MinIO (S3-compatible, console on http://localhost:9001), runs migrations, then starts the API on http://localhost:3000 and one worker.
+This starts Postgres with pgvector, SeaweedFS (S3-compatible, on http://localhost:8333), runs migrations, then starts the API on http://localhost:3000 and one worker.
 
-To work on one part outside Docker, start just the infrastructure with `docker compose up postgres minio minio-setup`, then:
+To work on one part outside Docker, start just the infrastructure with `docker compose up postgres s3 s3-setup`, then:
 
 ```bash
 # API
