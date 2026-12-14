@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { can, describeAction, describeActor, visibleTabs } from './permissions';
+import { can, describeAction, describeActor, sidebarGroups, visibleTabs } from './permissions';
 
 const admin = { scopes: ['search:query', 'keys:write', 'usage:read', 'members:read', 'audit:read', 'projects:write'] };
 const member = { scopes: ['search:query', 'usage:read', 'sources:read'] };
@@ -14,6 +14,15 @@ describe('permissions', () => {
     expect(visibleTabs(admin).map((t) => t.tab)).toEqual(['sources', 'search', 'keys', 'usage', 'team', 'activity', 'settings']);
     expect(visibleTabs(member).map((t) => t.tab)).toEqual(['sources', 'search', 'usage']);
     expect(visibleTabs(null).map((t) => t.tab)).toEqual(['sources']);
+  });
+  it('groups the sidebar with Overview first and hides admin pages from members', () => {
+    const names = (g: ReturnType<typeof sidebarGroups>) => g.map((x) => [x.heading, x.items.map((i) => i.tab)]);
+    expect(names(sidebarGroups(admin))).toEqual([
+      [null, ['overview', 'sources', 'search']],
+      ['Manage', ['keys', 'usage', 'team', 'activity', 'settings']],
+    ]);
+    expect(names(sidebarGroups(member))).toEqual([[null, ['overview', 'sources', 'search']], ['Manage', ['usage']]]);
+    expect(names(sidebarGroups(null))).toEqual([[null, ['overview', 'sources']]]);
   });
   it('names actors and actions for people', () => {
     const members = [{ user_id: 'u1', name: 'Dana', email: 'd@x.io' }, { user_id: 'u2', name: null, email: 'e@x.io' }];

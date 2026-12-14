@@ -4,22 +4,13 @@ import { Dashboard } from '@/components/dashboard';
 
 export default async function Home() {
   const { orgId } = await auth();
+  if (orgId) return <Dashboard />;
   return (
-    <>
-      <header>
-        <h1>Data Ingestion</h1>
-        <OrganizationSwitcher hidePersonal />
-        <UserButton />
-      </header>
-      <main>
-        {orgId ? (
-          <Dashboard />
-        ) : (
-          <div className="card">
-            <p>Create or select an organization above to get started. Your data is scoped to the organization.</p>
-          </div>
-        )}
-      </main>
-    </>
+    <div className="center">
+      <div className="card" style={{ maxWidth: 460 }}>
+        <div className="account"><OrganizationSwitcher hidePersonal /><UserButton /></div>
+        <p>Create or select an organization above to get started. Your data is scoped to the organization.</p>
+      </div>
+    </div>
   );
 }

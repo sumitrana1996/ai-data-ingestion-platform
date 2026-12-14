@@ -1,9 +1,12 @@
 'use client';
 
+import { OrganizationSwitcher, UserButton } from '@clerk/nextjs';
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/api';
-import { type Me, type Tab, can, visibleTabs } from '@/lib/permissions';
+import { type Me, type Tab, can, sidebarGroups } from '@/lib/permissions';
 import { ActivityTab } from './activity-tab';
+import { NavIcon } from './icons';
+import { OverviewTab } from './overview-tab';
 import { ProjectSettings } from './project-settings';
 import { TeamTab } from './team-tab';
 import { KeysTab } from './keys-tab';
@@ -16,19 +19,38 @@ export interface Project {
   name: string;
 }
 
+const TAB_IDS: Tab[] = ['overview', 'sources', 'search', 'keys', 'usage', 'team', 'activity', 'settings'];
+
 export function Dashboard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [projectId, setProjectId] = useState('');
-  const [tab, setTab] = useState<Tab>('sources');
+  const [tab, setTabState] = useState<Tab>('overview');
   const [error, setError] = useState('');
   const [name, setName] = useState('');
+  const [adding, setAdding] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
+
+  const setTab = useCallback((t: Tab) => {
+    setTabState(t);
+    if (typeof window !== 'undefined') window.history.replaceState(null, '', `#${t}`);
+  }, []);
+
+  // Open the page named in the address (#sources) and follow later changes.
+  useEffect(() => {
+    const fromHash = () => {
+      const h = window.location.hash.slice(1) as Tab;
+      if (TAB_IDS.includes(h)) setTabState(h);
+    };
+    fromHash();
+    window.addEventListener('hashchange', fromHash);
+    return () => window.removeEventListener('hashchange', fromHash);
+  }, []);
 
   const load = useCallback(async () => {
     try {
       const res = await api<{ data: Project[] }>('/v1/projects');
       setProjects(res.data);
-      setProjectId((cur) => cur || res.data[0]?.id || '');
+      setProjectId((cur) => (res.data.some((p) => p.id === cur) ? cur : res.data[0]?.id || ''));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -42,6 +64,7 @@ export function Dashboard() {
     try {
       const p = await post<Project>('/v1/projects', { name });
       setName('');
+      setAdding(false);
       setProjectId(p.id);
       await load();
     } catch (e) {
@@ -49,65 +72,105 @@ export function Dashboard() {
     }
   }
 
-  if (error) return <p className="bad">{error}</p>;
-  if (!projects) return <p className="muted">Loading…</p>;
-  if (projects.length === 0 && me && !can(me, 'projects:write')) {
-    return <div className="card"><p>There are no projects yet. Ask an admin of {me.organization.name} to create one.</p></div>;
-  }
+  const accountControls = (
+    <div className="account">
+      <OrganizationSwitcher hidePersonal />
+      <UserButton />
+    </div>
+  );
+
+  if (error) return <div className="center"><p className="bad">{error}</p></div>;
+  if (!projects) return <div className="center"><p className="muted">Loading…</p></div>;
   if (projects.length === 0) {
     return (
-      <div className="card">
-        <p>Create your first project. A project holds sources and has its own search index and API keys.</p>
-        <div className="row">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" />
-          <button className="primary" disabled={!name.trim()} onClick={createProject}>
-            Create project
-          </button>
+      <div className="center">
+        <div className="card" style={{ maxWidth: 460 }}>
+          {accountControls}
+          {me && !can(me, 'projects:write') ? (
+            <p>There are no projects yet. Ask an admin of {me.organization.name} to create one.</p>
+          ) : (
+            <>
+              <p>Create your first project. A project holds sources and has its own search index and API keys.</p>
+              <div className="row">
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" aria-label="Project name" />
+                <button className="primary" disabled={!name.trim()} onClick={createProject}>Create project</button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );
   }
 
+  const groups = sidebarGroups(me);
+  const allowed = groups.flatMap((g) => g.items.map((i) => i.tab));
+  // A page the person may not open (for example from a typed address) falls back to the overview.
+  const current: Tab = allowed.includes(tab) || (me === null && tab !== 'overview') ? tab : 'overview';
+  const title = groups.flatMap((g) => g.items).find((i) => i.tab === current)?.label ?? 'Overview';
+  const project = projects.find((p) => p.id === projectId) ?? projects[0]!;
+
   return (
-    <>
-      <div className="row" style={{ marginBottom: 16 }}>
-        <label className="muted" htmlFor="project">Project</label>
-        <select id="project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
+    <div className="app">
+      <aside className="side" aria-label="Main navigation">
+        <div className="brand"><span className="logo" aria-hidden="true">≡</span><span className="lbl">Data Ingestion</span></div>
+        <div className="proj">
+          <label htmlFor="project">Project</label>
+          <select id="project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {can(me, 'projects:write') &&
+            (adding ? (
+              <div className="row" style={{ marginTop: 6 }}>
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New project name" aria-label="New project name" />
+                <button className="primary" disabled={!name.trim()} onClick={createProject}>Add</button>
+                <button className="link" onClick={() => { setAdding(false); setName(''); }}>Cancel</button>
+              </div>
+            ) : (
+              <button className="link" style={{ marginTop: 4 }} onClick={() => setAdding(true)}>+ New project</button>
+            ))}
+        </div>
+        <nav>
+          {groups.map((g) => (
+            <div key={g.heading ?? 'main'}>
+              {g.heading && <div className="grp">{g.heading}</div>}
+              {g.items.map((i) => (
+                <button key={i.tab} className="nav" title={i.label} aria-current={current === i.tab ? 'page' : undefined} onClick={() => setTab(i.tab)}>
+                  <NavIcon tab={i.tab} />
+                  <span className="lbl">{i.label}</span>
+                </button>
+              ))}
+            </div>
           ))}
-        </select>
-        {can(me, 'projects:write') && (
-          <>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New project name" aria-label="New project name" />
-            <button disabled={!name.trim()} onClick={createProject}>Add project</button>
-          </>
-        )}
-        {me && <span className="muted">You are {me.role === 'admin' ? 'an' : 'a'} {me.role}</span>}
+        </nav>
+        {me && <div className="me lbl">Signed in as {me.role === 'admin' ? 'an' : 'a'} {me.role}<small>{me.organization.name}</small></div>}
+      </aside>
+      <div className="mainwrap">
+        <header className="top">
+          <h1><span className="crumb">{project.name} / </span>{title}</h1>
+          {accountControls}
+        </header>
+        <main className="content">
+          {current === 'overview' && <OverviewTab key={projectId} projectId={projectId} me={me} onOpen={setTab} />}
+          {current === 'sources' && <SourcesTab key={projectId} projectId={projectId} me={me} />}
+          {current === 'search' && <SearchTab key={projectId} projectId={projectId} />}
+          {current === 'keys' && <KeysTab key={projectId} projectId={projectId} />}
+          {current === 'team' && can(me, 'members:read') && <TeamTab />}
+          {current === 'activity' && can(me, 'audit:read') && <ActivityTab />}
+          {current === 'settings' && can(me, 'projects:write') && (
+            <ProjectSettings
+              key={projectId}
+              project={project}
+              onRenamed={load}
+              onDeleted={() => {
+                setProjectId('');
+                setTab('overview');
+                void load();
+              }}
+            />
+          )}
+          {current === 'usage' && <UsageTab key={projectId} projectId={projectId} />}
+        </main>
       </div>
-      <nav className="tabs" role="tablist">
-        {visibleTabs(me).map(({ tab: t, label }) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{label}</button>
-        ))}
-      </nav>
-      {tab === 'sources' && <SourcesTab key={projectId} projectId={projectId} me={me} />}
-      {tab === 'search' && <SearchTab key={projectId} projectId={projectId} />}
-      {tab === 'keys' && <KeysTab key={projectId} projectId={projectId} />}
-      {tab === 'team' && can(me, 'members:read') && <TeamTab />}
-      {tab === 'activity' && can(me, 'audit:read') && <ActivityTab />}
-      {tab === 'settings' && can(me, 'projects:write') && (
-        <ProjectSettings
-          key={projectId}
-          project={projects.find((p) => p.id === projectId) ?? projects[0]!}
-          onRenamed={load}
-          onDeleted={() => {
-            setProjectId('');
-            setTab('sources');
-            void load();
-          }}
-        />
-      )}
-      {tab === 'usage' && <UsageTab key={projectId} projectId={projectId} />}
-    </>
+    </div>
   );
 }

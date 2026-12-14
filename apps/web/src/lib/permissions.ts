@@ -5,9 +5,9 @@ export interface Me {
   scopes: string[];
 }
 
-export type Tab = 'sources' | 'search' | 'keys' | 'usage' | 'team' | 'activity' | 'settings';
+export type Tab = 'overview' | 'sources' | 'search' | 'keys' | 'usage' | 'team' | 'activity' | 'settings';
 
-const TABS: { tab: Tab; label: string; scope: string | null }[] = [
+const TABS: { tab: Exclude<Tab, 'overview'>; label: string; scope: string | null }[] = [
   { tab: 'sources', label: 'Sources & documents', scope: null },
   { tab: 'search', label: 'Search', scope: 'search:query' },
   { tab: 'keys', label: 'API keys', scope: 'keys:write' },
@@ -20,7 +20,7 @@ const TABS: { tab: Tab; label: string; scope: string | null }[] = [
 export const can = (me: Pick<Me, 'scopes'> | null, scope: string): boolean => Boolean(me?.scopes.includes(scope));
 
 /** The tabs this user may open, in display order. Without a profile (still loading) only the basics show. */
-export function visibleTabs(me: Pick<Me, 'scopes'> | null): { tab: Tab; label: string }[] {
+export function visibleTabs(me: Pick<Me, 'scopes'> | null): { tab: Exclude<Tab, 'overview'>; label: string }[] {
   return TABS.filter((t) => t.scope === null || can(me, t.scope)).map(({ tab, label }) => ({ tab, label }));
 }
 
@@ -35,4 +35,19 @@ export function describeActor(actor: string, members: { user_id: string; name: s
 export function describeAction(action: string): string {
   const text = action.replace(/[._]/g, ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export interface NavGroup {
+  heading: string | null;
+  items: { tab: Tab; label: string }[];
+}
+
+/** Sidebar layout: Overview first, then the pages this user may open, with admin pages under Manage. */
+export function sidebarGroups(me: Pick<Me, 'scopes'> | null): NavGroup[] {
+  const tabs = visibleTabs(me);
+  const main = tabs.filter((t) => t.tab === 'sources' || t.tab === 'search');
+  const manage = tabs.filter((t) => t.tab !== 'sources' && t.tab !== 'search');
+  const groups: NavGroup[] = [{ heading: null, items: [{ tab: 'overview', label: 'Overview' }, ...main] }];
+  if (manage.length > 0) groups.push({ heading: 'Manage', items: manage });
+  return groups;
 }
