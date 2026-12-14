@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import type { Principal } from '../auth/principal.js';
+import type { Scope } from '../auth/scopes.js';
 import { ApiError } from '../common/errors.js';
 import { uuid } from '../common/ids.js';
+import { forgetArgs, recallArgs, retainArgs } from '../memory/memory-rules.js';
+import { MemoryService } from '../memory/memory.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QuotaService } from '../quotas/quota.service.js';
 import { SearchService } from '../search/search.service.js';
@@ -40,34 +43,67 @@ interface ToolDef {
   schema: z.ZodType;
   /** Only offered on the project-wide endpoint. */
   aggregateOnly?: boolean;
+  /** Scopes the API key must hold for the tool to be offered and callable. */
+  requires: Scope[];
 }
+
+const DOC_SCOPES: Scope[] = ['documents:read', 'search:query'];
 
 const TOOLS: ToolDef[] = [
   {
     name: 'search',
     description: 'Hybrid (semantic + keyword) search over the indexed content. Returns the best matching passages with their source.',
     schema: searchArgs,
+    requires: DOC_SCOPES,
   },
   {
     name: 'get_document',
     description: 'Fetch the full indexed text of one document by its id (as returned by search or list_documents).',
     schema: getDocumentArgs,
+    requires: ['documents:read'],
   },
   {
     name: 'list_documents',
     description: 'List indexed documents, newest first. Pass the returned next_cursor to get the next page.',
     schema: listDocumentsArgs,
+    requires: ['documents:read'],
   },
   {
     name: 'list_sources',
     description: 'List the connected sources (connectors) available in this project, with their ids and types.',
     schema: listSourcesArgs,
     aggregateOnly: true,
+    requires: ['documents:read'],
+  },
+  {
+    name: 'retain',
+    description:
+      'Save one short durable fact (2 to 4 sentences) to the shared memory bank. Give it a real context (where it comes from or why it matters), never "general", and tag project facts project:<name>. Never save transcripts. If a retain times out, call recall before retrying: saving the same fact twice returns the existing one.',
+    schema: retainArgs,
+    aggregateOnly: true,
+    requires: ['memory:write'],
+  },
+  {
+    name: 'recall',
+    description:
+      'Search the shared memory bank for saved facts. Call this before saying something is unknown. Returns facts with their context, tags and who saved them.',
+    schema: recallArgs,
+    aggregateOnly: true,
+    requires: ['memory:read'],
+  },
+  {
+    name: 'forget',
+    description: 'Delete a saved fact by its id (from recall). Use it when a fact is wrong or outdated.',
+    schema: forgetArgs,
+    aggregateOnly: true,
+    requires: ['memory:write'],
   },
 ];
 
+const holds = (scope: McpScope, t: ToolDef) => t.requires.every((r) => scope.principal.scopes.includes(r));
+
 function toolsFor(scope: McpScope) {
-  return TOOLS.filter((t) => !(scope.sourceId && t.aggregateOnly))
+  return TOOLS.filter((t) => holds(scope, t) && !(scope.sourceId && t.aggregateOnly))
     .map((t) => {
       const json = z.toJSONSchema(t.schema, { io: 'input' }) as Record<string, unknown>;
       delete json['$schema'];
@@ -85,6 +121,7 @@ export class McpService {
     private readonly prisma: PrismaService,
     private readonly search: SearchService,
     private readonly quotas: QuotaService,
+    private readonly memory: MemoryService,
   ) {}
 
   /** Handles one JSON-RPC request. Returns null for notifications (nothing to send back). */
@@ -99,7 +136,7 @@ export class McpService {
           protocolVersion: version,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: serverName, version: '1.0.0' },
-          instructions: 'Read-only access to indexed content. Use `search` first, then `get_document` for full text.',
+          instructions: instructionsFor(scope),
         });
       }
       case 'ping':
@@ -140,6 +177,12 @@ export class McpService {
         return this.runGetDocument(args as z.infer<typeof getDocumentArgs>, scope);
       case 'list_documents':
         return this.runListDocuments(args as z.infer<typeof listDocumentsArgs>, scope);
+      case 'retain':
+        return this.memory.retain(args as z.infer<typeof retainArgs>, scope);
+      case 'recall':
+        return this.memory.recall(args as z.infer<typeof recallArgs>, scope);
+      case 'forget':
+        return this.memory.forget(args as z.infer<typeof forgetArgs>, scope);
       default:
         return this.runListSources(scope);
     }
@@ -239,6 +282,15 @@ export class McpService {
       sources: sources.map((s) => ({ id: s.id, name: s.name, type: s.type.toLowerCase(), status: s.status.toLowerCase() })),
     };
   }
+}
+
+function instructionsFor(scope: McpScope): string {
+  const names = new Set(toolsFor(scope).map((t) => t.name));
+  const parts: string[] = [];
+  if (names.has('search')) parts.push('Use `search` first, then `get_document` for full text.');
+  if (names.has('recall')) parts.push('Use `recall` to look up saved facts before saying something is unknown.');
+  if (names.has('retain')) parts.push('Use `retain` for one short durable fact with a real context. Never save transcripts.');
+  return parts.join(' ') || 'No tools are available for this key.';
 }
 
 function toolError(message: string) {
