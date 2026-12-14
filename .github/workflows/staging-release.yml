@@ -5,8 +5,10 @@
 name: Staging release
 
 on:
+  pull_request:
+    paths: ['deploy/aws-free-tier/**', '.github/workflows/staging-release.yml', 'apps/*/Dockerfile', 'workers/Dockerfile']
   push:
-    branches: [main, staging-deploy]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Check out by branch name: this repository uses 64-character (SHA-256) commit hashes.
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: docker/setup-buildx-action@v3
 
       - name: Build API image
@@ -77,7 +79,7 @@ jobs:
           docker compose down -v
 
       - name: Package images
-        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' }}
+        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' && github.event_name != 'pull_request' }}
         run: |
           mkdir release
           for n in api api-migrate worker web; do
@@ -87,7 +89,7 @@ jobs:
           ls -lh release
 
       - name: Publish staging-latest
-        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' }}
+        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' && github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
