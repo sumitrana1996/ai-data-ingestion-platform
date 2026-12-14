@@ -13,6 +13,8 @@ export const SCOPES = [
   'documents:read',
   'documents:write',
   'search:query',
+  'memory:read',
+  'memory:write',
   'usage:read',
   'members:read',
   'audit:read',
@@ -37,6 +39,7 @@ const MEMBER_SCOPES: Scope[] = [
   'jobs:read',
   'documents:read',
   'search:query',
+  'memory:read',
   'usage:read',
 ];
 

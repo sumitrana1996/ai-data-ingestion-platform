@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CurrentPrincipal, RequireScope } from '../auth/decorators.js';
+import { CurrentPrincipal } from '../auth/decorators.js';
 import type { Principal } from '../auth/principal.js';
+import type { Scope } from '../auth/scopes.js';
 import { ApiError } from '../common/errors.js';
 import { uuid } from '../common/ids.js';
 import { RateLimit } from '../common/rate-limit.js';
@@ -14,14 +15,13 @@ import { McpService, type McpScope } from './mcp.service.js';
 
 /**
  * Model Context Protocol servers (streamable HTTP, stateless, JSON responses) so external agents can
- * retrieve indexed content. Authentication is the platform's API key as a bearer token, checked by the
+ * retrieve indexed content and read and write the project's memory bank. Authentication is the platform's API key as a bearer token, checked by the
  * global auth guard; the key's organization and project bound everything these endpoints can see.
  *
  *   POST /v1/mcp                      every source in the key's project
  *   POST /v1/mcp/sources/:sourceId    one connector (data source) only
  */
 @Controller('v1/mcp')
-@RequireScope('search:query')
 export class McpController {
   constructor(
     private readonly access: ProjectAccess,
@@ -75,7 +75,13 @@ export class McpController {
     if (principal.kind !== 'api_key') {
       throw ApiError.forbidden('The MCP endpoints accept API keys only');
     }
-    if (!principal.scopes.includes('documents:read')) throw ApiError.forbidden('Missing required scope: documents:read');
+    // Document tools need documents:read and search:query; memory tools need memory:read or memory:write.
+    // Which tools a key gets is decided per tool; here a key must hold at least one useful set.
+    const has = (s: Scope) => principal.scopes.includes(s);
+    if (!has('memory:read') && !has('memory:write')) {
+      if (!has('search:query')) throw ApiError.forbidden('Missing required scope: search:query');
+      if (!has('documents:read')) throw ApiError.forbidden('Missing required scope: documents:read');
+    }
     // Re-checked against the database: the key's project must still exist in the key's organization.
     const project = await this.access.get(principal, principal.projectId);
     return { principal, organizationId: project.organizationId, projectId: project.id, requestId: getRequestId(req) };

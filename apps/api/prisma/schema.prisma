@@ -80,6 +80,13 @@ enum JobTrigger {
   @@map("job_trigger")
 }
 
+enum MemoryStatus {
+  ACTIVE
+  DELETED
+
+  @@map("memory_status")
+}
+
 enum DocumentStatus {
   ACTIVE
   DELETED
@@ -427,4 +434,31 @@ model OrganizationQuota {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@map("organization_quotas")
+}
+
+/// A short durable fact in a project's memory bank, saved by an agent over MCP. See docs/agent-memory.md.
+/// The embedding columns are written with raw SQL; the generated tsvector column and the partial unique index
+/// on (project_id, content_hash) live in the migration.
+model Memory {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  content        String
+  /// Why the fact matters or where it came from. Required, never "general".
+  context        String
+  tags           String[]
+  /// SHA-256 of the normalized content. Makes retain idempotent.
+  contentHash    String       @map("content_hash")
+  /// "api_key:<id>" of the agent that saved it.
+  createdBy      String       @map("created_by")
+  status         MemoryStatus @default(ACTIVE)
+  embeddingModel String?      @map("embedding_model")
+  embeddingDimensions Int?    @map("embedding_dimensions")
+  embedding      Unsupported("vector")?
+  contentTsv     Unsupported("tsvector")? @map("content_tsv")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, projectId, status, createdAt])
+  @@map("memories")
 }
