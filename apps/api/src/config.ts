@@ -22,6 +22,23 @@ const schema = z.object({
   S3_ENDPOINT: z.string().url().optional(),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /**
+   * Chat model for the memory `reflect` tool. "none" (default) leaves reflect off. "openai" calls any OpenAI-compatible
+   * chat endpoint: the hosted API, or a local llama.cpp, LM Studio or Ollama server through REFLECT_BASE_URL.
+   */
+  REFLECT_PROVIDER: z.enum(['none', 'openai', 'fake']).default('none'),
+  REFLECT_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
+  REFLECT_MODEL: z.string().default('gpt-4o-mini'),
+  /** Falls back to OPENAI_API_KEY. A local server usually needs none. */
+  REFLECT_API_KEY: optionalText,
+  /** Runs the daily memory jobs (backup, brief, log pruning) inside the API process. */
+  MEMORY_JOBS: z.enum(['on', 'off']).default('on'),
+  /** How many daily memory backups to keep per project. */
+  MEMORY_BACKUP_KEEP: z.coerce.number().int().min(1).max(365).default(14),
+  /** Days of memory access log to keep. */
+  MEMORY_LOG_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** Store the search text of recall and reflect calls in the access log. */
+  MEMORY_LOG_QUERIES: z.enum(['on', 'off']).default('on'),
   /** Shared rate limit counters across API instances. Leave empty to count in each process's memory. */
   REDIS_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   /** Default limits for every organization. 0 means unlimited. Override one organization in organization_quotas. */
@@ -69,6 +86,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.EMBEDDINGS_PROVIDER === 'fake') {
     throw new Error('Invalid configuration: EMBEDDINGS_PROVIDER=fake is not allowed in production');
+  }
+  if (parsed.data.REFLECT_PROVIDER === 'openai' && !parsed.data.REFLECT_API_KEY && !parsed.data.OPENAI_API_KEY && new URL(parsed.data.REFLECT_BASE_URL).hostname === 'api.openai.com') {
+    throw new Error('Invalid configuration: REFLECT_API_KEY or OPENAI_API_KEY is required for the hosted OpenAI chat API');
+  }
+  if (parsed.data.NODE_ENV === 'production' && parsed.data.REFLECT_PROVIDER === 'fake') {
+    throw new Error('Invalid configuration: REFLECT_PROVIDER=fake is not allowed in production');
   }
   return parsed.data;
 }

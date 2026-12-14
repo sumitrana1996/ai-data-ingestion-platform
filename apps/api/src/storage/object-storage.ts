@@ -8,6 +8,8 @@ export abstract class ObjectStorage {
   abstract delete(key: string): Promise<void>;
   /** Deletes every object under a prefix. Used when a source is removed. */
   abstract deletePrefix(prefix: string): Promise<number>;
+  /** Keys under a prefix, in ascending order. */
+  abstract list(prefix: string): Promise<string[]>;
 }
 
 export class S3ObjectStorage extends ObjectStorage {
@@ -34,6 +36,17 @@ export class S3ObjectStorage extends ObjectStorage {
 
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  async list(prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }));
+      for (const o of page.Contents ?? []) if (o.Key) keys.push(o.Key);
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return keys.sort();
   }
 
   async deletePrefix(prefix: string): Promise<number> {
@@ -63,6 +76,9 @@ export class InMemoryObjectStorage extends ObjectStorage {
   }
   async delete(key: string): Promise<void> {
     this.objects.delete(key);
+  }
+  async list(prefix: string): Promise<string[]> {
+    return [...this.objects.keys()].filter((k) => k.startsWith(prefix)).sort();
   }
   async deletePrefix(prefix: string): Promise<number> {
     const keys = [...this.objects.keys()].filter((k) => k.startsWith(prefix));

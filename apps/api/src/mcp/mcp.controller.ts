@@ -11,6 +11,7 @@ import { parse } from '../common/validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
 import { asRequest, isResponse, RPC, rpcError } from './jsonrpc.js';
+import { MemoryService } from '../memory/memory.service.js';
 import { McpService, type McpScope } from './mcp.service.js';
 
 /**
@@ -27,6 +28,7 @@ export class McpController {
     private readonly access: ProjectAccess,
     private readonly mcp: McpService,
     private readonly prisma: PrismaService,
+    private readonly memory: MemoryService,
   ) {}
 
   @RateLimit(120)
@@ -84,7 +86,7 @@ export class McpController {
     }
     // Re-checked against the database: the key's project must still exist in the key's organization.
     const project = await this.access.get(principal, principal.projectId);
-    return { principal, organizationId: project.organizationId, projectId: project.id, requestId: getRequestId(req) };
+    return { principal, organizationId: project.organizationId, projectId: project.id, requestId: getRequestId(req), reflect: this.memory.reflectEnabled };
   }
 
   private async respond(body: unknown, scope: McpScope, serverName: string, res: Response) {
