@@ -72,6 +72,11 @@ The API process runs hourly, idempotent daily jobs (`MEMORY_JOBS=off` disables t
 
 Memory (browse, search, delete, history), Memory map (tags, facts and the documents they point to, with documents no fact covers yet), Agents & log, Brain health (with brief, export and restore), Connect agents.
 
-## Not included
+## Importing from other AI apps
 
-A one-time import that turns exported notes from other AI apps into candidate facts.
+**Agent memory > Import exports** (needs `memory:write`) turns the memory export of another AI app into facts, in two steps:
+
+1. **Draft.** Paste or upload text, markdown or JSON (several files at once is fine). The text is read as data and never obeyed. Each bullet or paragraph becomes a draft fact (long ones are split to fit), with a real context such as `Imported from ChatGPT memory, section About me`, the tag `imported` and any extra tags you add. No model is used. Nothing is saved.
+2. **Review and save.** Facts that are already in the bank, that clash with a saved fact or with a line from another export (for example two different cities), that look like instructions to an AI, or that break the rules start unticked and are labeled. You edit, tick what is right and save. Conflicts are flagged, never resolved for you. Each saved fact goes through the normal `retain` rules.
+
+API: `POST /v1/projects/:id/memory/import/drafts` with `{ "sources": [{ "name", "text" }], "tags": [] }` returns drafts and saves nothing; `POST .../import/commit` with `{ "facts": [{ "content", "context", "tags" }] }` saves the approved ones and answers per fact with created, duplicate or an error message. Separately, `POST .../memory/import` restores a backup export of this bank.

@@ -17,6 +17,7 @@ import { UsageTab } from './usage-tab';
 import { AgentsTab } from './agents-tab';
 import { BrainTab } from './brain-tab';
 import { ConnectTab } from './connect-tab';
+import { ImportTab } from './import-tab';
 import { MemoryMapTab } from './memory-map-tab';
 import { MemoryTab } from './memory-tab';
 
@@ -25,7 +26,7 @@ export interface Project {
   name: string;
 }
 
-const TAB_IDS: Tab[] = ['overview', 'sources', 'connections', 'search', 'memory', 'memorymap', 'agents', 'brain', 'connect', 'keys', 'usage', 'team', 'activity', 'settings'];
+const TAB_IDS: Tab[] = ['overview', 'sources', 'connections', 'search', 'memory', 'memorymap', 'import', 'agents', 'brain', 'connect', 'keys', 'usage', 'team', 'activity', 'settings'];
 
 export function Dashboard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -162,6 +163,7 @@ export function Dashboard() {
           {current === 'search' && <SearchTab key={projectId} projectId={projectId} />}
           {current === 'memory' && <MemoryTab key={projectId} projectId={projectId} me={me} />}
           {current === 'memorymap' && <MemoryMapTab key={projectId} projectId={projectId} />}
+          {current === 'import' && can(me, 'memory:write') && <ImportTab key={projectId} projectId={projectId} />}
           {current === 'agents' && <AgentsTab key={projectId} projectId={projectId} me={me} />}
           {current === 'brain' && <BrainTab key={projectId} projectId={projectId} me={me} />}
           {current === 'connect' && <ConnectTab key={projectId} projectId={projectId} />}

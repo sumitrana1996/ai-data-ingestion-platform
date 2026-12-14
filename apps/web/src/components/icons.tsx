@@ -7,6 +7,7 @@ const PATHS: Record<Tab, string> = {
   search: 'M20 20l-3.5-3.5M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0z',
   memory: 'M12 3a6 6 0 0 0-6 6c0 2 1 3.5 2 4.5V17h8v-3.5c1-1 2-2.5 2-4.5a6 6 0 0 0-6-6zM9 20h6',
   memorymap: 'M6 6a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.7 7.2l8.6 1M7 8l4 8m1.5-8 4.5.4M13 16.3l4-6',
+  import: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3',
   agents: 'M9 4h6v4H9zM5 11h14v8H5zM9 15h.01M15 15h.01M12 8v3',
   brain: 'M3 12h4l2-6 4 12 2-6h6',
   connect: 'M8 12h8M12 8v8M4 4h6v6H4zM14 14h6v6h-6z',

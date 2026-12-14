@@ -7,12 +7,13 @@ import { EmbeddingProvider } from '../embeddings/embedding-provider.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CHAT_PROVIDER, type ChatProvider } from './chat-provider.js';
+import { type ExportSource, looksLikeInstruction, parseExport } from './export-parser.js';
 import {
   contentHash,
   type forgetArgs,
   type recallArgs,
   type reflectArgs,
-  type retainArgs,
+  retainArgs,
   statusTags,
   type supersedeArgs,
   type wrapUpArgs,
@@ -205,6 +206,90 @@ export class MemoryService {
     return { imported, skipped };
   }
 
+  // ---- importing exports from other AI apps ----
+
+  /**
+   * Drafts facts from exports of other AI apps for a person to review. Nothing is saved here. The text is parsed as
+   * data and never obeyed; anything that conflicts with the bank or with another draft is flagged and left
+   * unselected, because choosing between conflicting facts is the person's job.
+   */
+  async draftImport(sources: ExportSource[], extraTags: string[], ctx: MemoryCtx): Promise<ImportDraftResult> {
+    const seen = new Map<string, number>();
+    const drafts: ImportDraft[] = [];
+    let truncated = false;
+    for (const src of sources) {
+      for (const c of parseExport(src)) {
+        const hash = contentHash(c.content);
+        const dup = seen.get(hash);
+        if (dup !== undefined) {
+          const d = drafts[dup]!;
+          if (!d.also_in.includes(c.source) && d.source !== c.source) d.also_in.push(c.source);
+          continue;
+        }
+        if (drafts.length >= MAX_DRAFTS) {
+          truncated = true;
+          continue;
+        }
+        seen.set(hash, drafts.length);
+        drafts.push({ index: drafts.length, content: c.content, context: c.context, tags: [...new Set(['imported', ...extraTags])], source: c.source, also_in: [], selected: true, issues: [], existing: [] });
+      }
+    }
+    const vectors = await this.embedMany(drafts.map((d) => d.content));
+    for (const d of drafts) {
+      const parsed = retainArgs.safeParse({ content: d.content, context: d.context, tags: d.tags });
+      if (!parsed.success) d.issues.push({ type: 'invalid', message: parsed.error.issues.map((i) => i.message).join('; ') });
+      if (looksLikeInstruction(d.content)) {
+        d.issues.push({ type: 'instruction_like', message: 'This line talks to an AI agent. It was imported as text only; check that it is a real fact before saving.' });
+      }
+      const saved = await this.findActive(contentHash(d.content), ctx);
+      if (saved) {
+        d.issues.push({ type: 'already_saved', message: 'This fact is already in the bank.' });
+        d.existing.push({ id: saved.id, content: saved.content });
+      } else {
+        const vec = vectors[d.index];
+        if (vec) {
+          for (const e of await this.findSimilar(vec, ctx, IMPORT_SIMILAR_DISTANCE)) {
+            d.existing.push({ id: e.id, content: e.content });
+          }
+          if (d.existing.length) d.issues.push({ type: 'conflicts_with_existing', message: 'A similar fact is already saved. Keep the new one only if the old one is out of date.' });
+        }
+      }
+    }
+    // Drafts that are close to each other but not the same may disagree (for example two exports with different cities).
+    for (const a of drafts) {
+      const va = vectors[a.index];
+      if (!va) continue;
+      const near = drafts.filter((b) => b.index !== a.index && vectors[b.index] && cosineDistance(va, vectors[b.index]!) < IMPORT_SIMILAR_DISTANCE);
+      if (near.length) a.issues.push({ type: 'conflicts_with_draft', message: 'Another imported line says something very similar. Pick the one that is right.', refs: near.map((b) => b.index) });
+    }
+    for (const d of drafts) d.selected = d.issues.length === 0;
+    return { drafts, truncated };
+  }
+
+  /** Saves the facts a person approved after review. Each one goes through the normal retain rules. */
+  async commitImport(facts: unknown[], ctx: MemoryCtx): Promise<ImportCommitResult[]> {
+    const results: ImportCommitResult[] = [];
+    for (const [index, raw] of facts.entries()) {
+      const parsed = retainArgs.safeParse({ ...(raw as object), tags: [...new Set(['imported', ...(((raw as { tags?: unknown })?.tags as string[] | undefined) ?? [])])] });
+      if (!parsed.success) {
+        results.push({ index, status: 'error', message: parsed.error.issues.map((i) => `${i.path.join('.') || 'fact'}: ${i.message}`).join('; ') });
+        continue;
+      }
+      try {
+        const r = await this.retain(parsed.data, ctx);
+        results.push({ index, status: r.created ? 'created' : 'duplicate', id: r.id });
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        results.push({ index, status: 'error', message: err.message });
+      }
+    }
+    await this.audit.record(ctx.principal, 'memory.import_review', `project:${ctx.projectId}`, {
+      saved: results.filter((r) => r.status === 'created').length,
+      submitted: facts.length,
+    });
+    return results;
+  }
+
   // ---- helpers ----
 
   private async search(query: string, topK: number, tags: string[] | undefined, ctx: MemoryCtx): Promise<MemoryRow[]> {
@@ -329,17 +414,69 @@ export class MemoryService {
     }
   }
 
-  private async findSimilar(vector: number[], ctx: MemoryCtx) {
+  /** Embeds many texts in one call. Best effort, like embed(). */
+  private async embedMany(texts: string[]): Promise<(number[] | null)[]> {
+    if (texts.length === 0) return [];
+    try {
+      const out: (number[] | null)[] = [];
+      for (let i = 0; i < texts.length; i += 96) out.push(...(await this.embeddings.embed(texts.slice(i, i + 96))));
+      return out;
+    } catch (err) {
+      this.logger.warn(`Embedding failed for import drafts: ${err instanceof Error ? err.message : String(err)}`);
+      return texts.map(() => null);
+    }
+  }
+
+  private async findSimilar(vector: number[], ctx: MemoryCtx, maxDistance = SIMILAR_DISTANCE) {
     const literal = `[${vector.join(',')}]`;
     const rows = await this.prisma.$queryRaw<MemoryRow[]>`
       SELECT m.id, m.content, m.context, m.tags, m.created_by, m.created_at
       FROM memories m
       WHERE m.organization_id = ${ctx.organizationId}::uuid AND m.project_id = ${ctx.projectId}::uuid AND m.status = 'ACTIVE'
         AND m.embedding_model = ${this.embeddings.modelId} AND m.embedding_dimensions = ${this.embeddings.dimensions}
-        AND (m.embedding <=> ${literal}::vector) < ${SIMILAR_DISTANCE}
+        AND (m.embedding <=> ${literal}::vector) < ${maxDistance}
       ORDER BY m.embedding <=> ${literal}::vector LIMIT 3`;
     return rows.map((r) => view(r));
   }
+}
+
+const MAX_DRAFTS = 300;
+/** Looser than retain's check: imported text is compared without its context, so matches score a little lower. */
+const IMPORT_SIMILAR_DISTANCE = 0.35;
+
+function cosineDistance(a: number[], b: number[]): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    dot += a[i]! * b[i]!;
+    na += a[i]! * a[i]!;
+    nb += b[i]! * b[i]!;
+  }
+  return 1 - dot / (Math.sqrt(na) * Math.sqrt(nb) || 1);
+}
+
+export interface ImportDraft {
+  index: number;
+  content: string;
+  context: string;
+  tags: string[];
+  source: string;
+  also_in: string[];
+  /** Pre-ticked in the review. Anything with an issue starts unticked. */
+  selected: boolean;
+  issues: { type: 'invalid' | 'instruction_like' | 'already_saved' | 'conflicts_with_existing' | 'conflicts_with_draft'; message: string; refs?: number[] }[];
+  existing: { id: string; content: string }[];
+}
+export interface ImportDraftResult {
+  drafts: ImportDraft[];
+  truncated: boolean;
+}
+export interface ImportCommitResult {
+  index: number;
+  status: 'created' | 'duplicate' | 'error';
+  id?: string;
+  message?: string;
 }
 
 export interface ImportRecord {

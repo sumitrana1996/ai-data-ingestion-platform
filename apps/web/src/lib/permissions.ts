@@ -5,7 +5,7 @@ export interface Me {
   scopes: string[];
 }
 
-export type Tab = 'overview' | 'sources' | 'connections' | 'search' | 'memory' | 'memorymap' | 'agents' | 'brain' | 'connect' | 'keys' | 'usage' | 'team' | 'activity' | 'settings';
+export type Tab = 'overview' | 'sources' | 'connections' | 'search' | 'memory' | 'memorymap' | 'import' | 'agents' | 'brain' | 'connect' | 'keys' | 'usage' | 'team' | 'activity' | 'settings';
 
 const TABS: { tab: Exclude<Tab, 'overview'>; label: string; scope: string | null }[] = [
   { tab: 'sources', label: 'Sources & documents', scope: null },
@@ -13,6 +13,7 @@ const TABS: { tab: Exclude<Tab, 'overview'>; label: string; scope: string | null
   { tab: 'search', label: 'Search', scope: 'search:query' },
   { tab: 'memory', label: 'Memory', scope: 'memory:read' },
   { tab: 'memorymap', label: 'Memory map', scope: 'memory:read' },
+  { tab: 'import', label: 'Import exports', scope: 'memory:write' },
   { tab: 'agents', label: 'Agents & log', scope: 'memory:read' },
   { tab: 'brain', label: 'Brain health', scope: 'memory:read' },
   { tab: 'connect', label: 'Connect agents', scope: 'memory:read' },
@@ -52,7 +53,7 @@ export interface NavGroup {
 export function sidebarGroups(me: Pick<Me, 'scopes'> | null): NavGroup[] {
   const tabs = visibleTabs(me);
   const isMain = (t: Tab) => t === 'sources' || t === 'connections' || t === 'search';
-  const isMemory = (t: Tab) => t === 'memory' || t === 'memorymap' || t === 'agents' || t === 'brain' || t === 'connect';
+  const isMemory = (t: Tab) => t === 'memory' || t === 'memorymap' || t === 'import' || t === 'agents' || t === 'brain' || t === 'connect';
   const main = tabs.filter((t) => isMain(t.tab));
   const memory = tabs.filter((t) => isMemory(t.tab));
   const manage = tabs.filter((t) => !isMain(t.tab) && !isMemory(t.tab));
