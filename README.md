@@ -93,6 +93,15 @@ curl localhost:3000/v1/jobs/$JOB_ID -H "Authorization: Bearer $KEY"
 
 Errors always look like `{"error": {"code": "job_already_active", "message": "...", "request_id": "req_..."}}`.
 
+## MCP for external agents
+
+The API is also a [Model Context Protocol](https://modelcontextprotocol.io) server (streamable HTTP, stateless, JSON responses), so agents such as Claude Desktop, Cursor or your own can retrieve indexed content.
+
+- `POST /v1/mcp` serves every source in the key's project. `POST /v1/mcp/sources/:sourceId` serves one connector only.
+- Authenticate with an API key: `Authorization: Bearer sk_...`. The key needs the `search:query` and `documents:read` scopes (both are in the default set). Dashboard sessions are refused; a key never reaches another project or organization.
+- Tools: `search`, `get_document`, `list_documents`, and on the project endpoint `list_sources`. Searches count against usage and quota like `POST /v1/search`.
+- The dashboard's Keys tab shows the URL and a client config snippet. Set `NEXT_PUBLIC_API_URL` on the web app to the API's public URL.
+
 ## Upload, index and search (step 3)
 
 1. `POST /v1/sources` with `{"type":"upload","project_id":...,"name":...}` creates an upload source.
