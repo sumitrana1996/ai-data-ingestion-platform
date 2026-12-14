@@ -1,7 +1,8 @@
 # Builds the app images and publishes them as the "staging-latest" release. The staging server (deploy/aws-free-tier)
 # checks that release every 5 minutes and updates itself. Images are always built and smoke-tested; they are
-# published only when the repository variable CLERK_PUBLISHABLE_KEY is set (it is public by design and is baked
-# into the dashboard image). Without it the dashboard is built with a placeholder key and nothing is published.
+# published on pushes to main and manual runs (not on pull requests). The Clerk publishable key (public by design;
+# it is baked into the dashboard image) comes from deploy/aws-free-tier/clerk-publishable-key.txt, or from the
+# repository variable CLERK_PUBLISHABLE_KEY when that is set.
 name: Staging release
 
 on:
@@ -28,13 +29,15 @@ jobs:
   release:
     name: Build images and publish staging-latest
     runs-on: ubuntu-latest
-    env:
-      CLERK_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY || 'pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk' }}
     steps:
       - uses: actions/checkout@v4
         with:
           # Check out by branch name: this repository uses 64-character (SHA-256) commit hashes.
           ref: ${{ github.head_ref || github.ref_name }}
+      - name: Choose the Clerk publishable key
+        run: echo "CLERK_KEY=${CLERK_VAR:-$(tr -d '[:space:]' < deploy/aws-free-tier/clerk-publishable-key.txt)}" >> "$GITHUB_ENV"
+        env:
+          CLERK_VAR: ${{ vars.CLERK_PUBLISHABLE_KEY }}
       - uses: docker/setup-buildx-action@v3
 
       - name: Build API image
@@ -93,7 +96,7 @@ jobs:
           docker compose down -v
 
       - name: Package images
-        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' && github.event_name != 'pull_request' }}
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           mkdir release
           for n in api api-migrate worker web; do
@@ -103,7 +106,7 @@ jobs:
           ls -lh release
 
       - name: Publish staging-latest
-        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' && github.event_name != 'pull_request' }}
+        if: ${{ github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
