@@ -5,10 +5,11 @@ export interface Me {
   scopes: string[];
 }
 
-export type Tab = 'overview' | 'sources' | 'search' | 'keys' | 'usage' | 'team' | 'activity' | 'settings';
+export type Tab = 'overview' | 'sources' | 'connections' | 'search' | 'keys' | 'usage' | 'team' | 'activity' | 'settings';
 
 const TABS: { tab: Exclude<Tab, 'overview'>; label: string; scope: string | null }[] = [
   { tab: 'sources', label: 'Sources & documents', scope: null },
+  { tab: 'connections', label: 'Connections', scope: null },
   { tab: 'search', label: 'Search', scope: 'search:query' },
   { tab: 'keys', label: 'API keys', scope: 'keys:write' },
   { tab: 'usage', label: 'Usage & limits', scope: 'usage:read' },
@@ -45,8 +46,8 @@ export interface NavGroup {
 /** Sidebar layout: Overview first, then the pages this user may open, with admin pages under Manage. */
 export function sidebarGroups(me: Pick<Me, 'scopes'> | null): NavGroup[] {
   const tabs = visibleTabs(me);
-  const main = tabs.filter((t) => t.tab === 'sources' || t.tab === 'search');
-  const manage = tabs.filter((t) => t.tab !== 'sources' && t.tab !== 'search');
+  const main = tabs.filter((t) => t.tab === 'sources' || t.tab === 'connections' || t.tab === 'search');
+  const manage = tabs.filter((t) => t.tab !== 'sources' && t.tab !== 'connections' && t.tab !== 'search');
   const groups: NavGroup[] = [{ heading: null, items: [{ tab: 'overview', label: 'Overview' }, ...main] }];
   if (manage.length > 0) groups.push({ heading: 'Manage', items: manage });
   return groups;

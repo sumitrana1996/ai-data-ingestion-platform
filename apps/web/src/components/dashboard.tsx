@@ -11,6 +11,7 @@ import { ProjectSettings } from './project-settings';
 import { TeamTab } from './team-tab';
 import { KeysTab } from './keys-tab';
 import { SearchTab } from './search-tab';
+import { ConnectionsTab } from './connections-tab';
 import { SourcesTab } from './sources-tab';
 import { UsageTab } from './usage-tab';
 
@@ -19,7 +20,7 @@ export interface Project {
   name: string;
 }
 
-const TAB_IDS: Tab[] = ['overview', 'sources', 'search', 'keys', 'usage', 'team', 'activity', 'settings'];
+const TAB_IDS: Tab[] = ['overview', 'sources', 'connections', 'search', 'keys', 'usage', 'team', 'activity', 'settings'];
 
 export function Dashboard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -152,6 +153,7 @@ export function Dashboard() {
         <main className="content">
           {current === 'overview' && <OverviewTab key={projectId} projectId={projectId} me={me} onOpen={setTab} />}
           {current === 'sources' && <SourcesTab key={projectId} projectId={projectId} me={me} />}
+          {current === 'connections' && <ConnectionsTab key={projectId} projectId={projectId} me={me} onOpen={setTab} />}
           {current === 'search' && <SearchTab key={projectId} projectId={projectId} />}
           {current === 'keys' && <KeysTab key={projectId} projectId={projectId} />}
           {current === 'team' && can(me, 'members:read') && <TeamTab />}

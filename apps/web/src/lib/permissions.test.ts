@@ -11,18 +11,18 @@ describe('permissions', () => {
     expect(can(null, 'keys:write')).toBe(false);
   });
   it('shows every tab to admins and hides admin-only tabs from members', () => {
-    expect(visibleTabs(admin).map((t) => t.tab)).toEqual(['sources', 'search', 'keys', 'usage', 'team', 'activity', 'settings']);
-    expect(visibleTabs(member).map((t) => t.tab)).toEqual(['sources', 'search', 'usage']);
-    expect(visibleTabs(null).map((t) => t.tab)).toEqual(['sources']);
+    expect(visibleTabs(admin).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'keys', 'usage', 'team', 'activity', 'settings']);
+    expect(visibleTabs(member).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'usage']);
+    expect(visibleTabs(null).map((t) => t.tab)).toEqual(['sources', 'connections']);
   });
   it('groups the sidebar with Overview first and hides admin pages from members', () => {
     const names = (g: ReturnType<typeof sidebarGroups>) => g.map((x) => [x.heading, x.items.map((i) => i.tab)]);
     expect(names(sidebarGroups(admin))).toEqual([
-      [null, ['overview', 'sources', 'search']],
+      [null, ['overview', 'sources', 'connections', 'search']],
       ['Manage', ['keys', 'usage', 'team', 'activity', 'settings']],
     ]);
-    expect(names(sidebarGroups(member))).toEqual([[null, ['overview', 'sources', 'search']], ['Manage', ['usage']]]);
-    expect(names(sidebarGroups(null))).toEqual([[null, ['overview', 'sources']]]);
+    expect(names(sidebarGroups(member))).toEqual([[null, ['overview', 'sources', 'connections', 'search']], ['Manage', ['usage']]]);
+    expect(names(sidebarGroups(null))).toEqual([[null, ['overview', 'sources', 'connections']]]);
   });
   it('names actors and actions for people', () => {
     const members = [{ user_id: 'u1', name: 'Dana', email: 'd@x.io' }, { user_id: 'u2', name: null, email: 'e@x.io' }];

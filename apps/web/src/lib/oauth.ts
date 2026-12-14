@@ -35,6 +35,13 @@ export function savePending(store: Store, pending: PendingConnection): void {
   store.setItem(KEY, JSON.stringify(pending));
 }
 
+/** Looks at a finished connection without using it up, so a page can open the right screen for it. */
+export function peekPending(store: Store): PendingConnection | null {
+  const pending = takePending(store);
+  if (pending) savePending(store, pending);
+  return pending;
+}
+
 export function takePending(store: Store): PendingConnection | null {
   const raw = store.getItem(KEY);
   if (!raw) return null;

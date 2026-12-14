@@ -26,7 +26,7 @@ export default function OAuthCallback() {
         } else {
           savePending(window.sessionStorage, done);
         }
-        window.location.replace('/');
+        window.location.replace('/#connections');
       } catch (e) {
         setError((e as Error).message);
       }

@@ -7,8 +7,8 @@ import { saveIntent, takePending, type PendingConnection } from '@/lib/oauth';
 
 type Provider = { source_type: string; label: string };
 
-export function AppSourceForm({ projectId, busy, run }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void> }) {
-  const [typeKey, setTypeKey] = useState(APP_SOURCES[0]!.type);
+export function AppSourceForm({ projectId, busy, run, initialType }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void>; initialType?: string }) {
+  const [typeKey, setTypeKey] = useState(APP_SOURCES.some((a) => a.type === initialType) ? initialType! : APP_SOURCES[0]!.type);
   const [name, setName] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [providers, setProviders] = useState<Provider[]>([]);
