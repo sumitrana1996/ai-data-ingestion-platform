@@ -13,6 +13,7 @@ from .crypto import decrypt_secret
 from .embeddings import Embedder, batched
 from .errors import AuthError, ConfigError
 from .indexer import Indexer, Scope
+from .oauth import needs_refresh, refresh_credential
 from .processing import Counters
 from .queue import ClaimedJob
 
@@ -105,6 +106,16 @@ class RowSyncBase:
             raise ConfigError("Stored credentials could not be decrypted", code="credential_unreadable") from err
         if not isinstance(secret, dict):
             raise ConfigError("Stored credentials could not be decrypted", code="credential_unreadable")
+        if needs_refresh(secret):
+            # An OAuth access token that is about to expire: renew it (under a row lock) and save the new secret.
+            return refresh_credential(
+                self.pool,
+                self.encryption_key,
+                credential_id=job.credential_id,
+                organization_id=job.organization_id,
+                source_type=job.source_type,
+                allow_private=self.allow_private_hosts,
+            )
         return secret
 
     def record_progress(

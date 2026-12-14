@@ -294,3 +294,13 @@ def test_connection_test_checks_the_folder_without_indexing(env: Env) -> None:
     with pytest.raises(ConfigError) as exc:
         env.processor.test(env.job(config={"folder_id": "file999"}))
     assert exc.value.code == "not_a_folder"
+
+
+def test_a_connected_google_account_needs_no_service_account(env: Env) -> None:
+    env.google.put("d1", "Policy", DOC, b"Refunds within 30 days.")
+    credential_id = env.credential(
+        {"oauth": True, "token": "good-token", "refresh_token": "r", "expires_at": 9_999_999_999}
+    )
+    assert env.sync(credential_id=credential_id)["indexed"] == 1
+    assert env.google.token_requests == 0  # the user's own access token is used as it is
+    env.processor.test(env.job(credential_id=credential_id))

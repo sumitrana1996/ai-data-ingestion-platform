@@ -93,7 +93,7 @@ class DriveProcessor(RowSyncBase):
         max_files = int(config.get("max_files") or DEFAULT_MAX_FILES)
         scope = Scope(job.organization_id, job.project_id, job.source_id)
         counters: Counters = {"discovered": 0, "skipped": 0, "indexed": 0, "deleted": 0, "failed": 0, "chunks": 0}
-        email, key = self._credential(job)
+        secret = self.load_credential(job, required=True)
         seen: set[str] = set()
 
         with (
@@ -102,7 +102,7 @@ class DriveProcessor(RowSyncBase):
                 allow_private=self.allow_private_hosts, headers={"Accept": "application/json"}, auth=None
             ) as client,
         ):
-            token = self._token(client, email, key)
+            token = self._bearer(client, secret)
             headers = {"Authorization": f"Bearer {token}"}
             indexer = Indexer(conn)
             known = indexer.known_versions(scope)
@@ -150,11 +150,11 @@ class DriveProcessor(RowSyncBase):
 
     def test(self, job: ClaimedJob) -> Counters:
         root = folder_id((job.source_config or {}).get("folder_id"))
-        email, key = self._credential(job)
+        secret = self.load_credential(job, required=True)
         with build_client(
             allow_private=self.allow_private_hosts, headers={"Accept": "application/json"}, auth=None
         ) as client:
-            headers = {"Authorization": f"Bearer {self._token(client, email, key)}"}
+            headers = {"Authorization": f"Bearer {self._bearer(client, secret)}"}
             meta = self._get(
                 client, headers, f"/drive/v3/files/{root}", {"fields": "id,mimeType", "supportsAllDrives": "true"}
             )
@@ -166,8 +166,18 @@ class DriveProcessor(RowSyncBase):
 
     # -- helpers --------------------------------------------------------------------------------------------
 
-    def _credential(self, job: ClaimedJob) -> tuple[str, str]:
-        secret = self.load_credential(job, required=True)
+    def _bearer(self, client: httpx.Client, secret: dict[str, Any]) -> str:
+        """The access token: the user's own (Connect with Google) or one minted for a service account."""
+        if secret.get("oauth"):
+            token = secret.get("token")
+            if not isinstance(token, str) or not token:
+                raise ConfigError("Stored credentials are incomplete", code="credential_unreadable")
+            return token
+        email, key = self._service_account(secret)
+        return self._token(client, email, key)
+
+    @staticmethod
+    def _service_account(secret: dict[str, Any]) -> tuple[str, str]:
         email, key = secret.get("client_email"), secret.get("private_key")
         if not isinstance(email, str) or not _EMAIL.match(email) or not isinstance(key, str) or not key:
             raise ConfigError("Stored credentials are incomplete", code="credential_unreadable")
