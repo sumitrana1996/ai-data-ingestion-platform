@@ -40,6 +40,14 @@ const importLine = z.object({
   created_at: z.coerce.date().default(() => new Date()),
   document_ids: z.array(uuid).max(20).default([]),
 });
+const draftBody = z.object({
+  sources: z
+    .array(z.object({ name: z.string().trim().min(1).max(80), text: z.string().min(1).max(1_000_000) }))
+    .min(1)
+    .max(10),
+  tags: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9:_./-]{0,49}$/)).max(5).default([]),
+});
+const commitBody = z.object({ facts: z.array(z.unknown()).min(1).max(300) });
 const importBody = z.object({ ndjson: z.string().min(1).max(5_000_000) });
 
 /** Dashboard and API access to a project's memory bank, agents, access log and operations. */
@@ -165,6 +173,27 @@ export class MemoryController {
     const result = await this.memory.importFacts(records, c);
     await this.audit.record(principal, 'memory.import', `project:${c.projectId}`, result);
     return result;
+  }
+
+  /** Step 1 of importing exports from other AI apps: draft facts for review. Saves nothing. */
+  @Post('import/drafts')
+  @HttpCode(200)
+  @RequireScope('memory:write')
+  async importDrafts(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string, @Body() body: unknown) {
+    const c = await this.ctx(principal, projectId);
+    const input = parse(draftBody, body);
+    return this.memory.draftImport(input.sources, input.tags, c);
+  }
+
+  /** Step 2: save the facts the person approved. Each fact still passes the normal rules. */
+  @Post('import/commit')
+  @HttpCode(200)
+  @RequireScope('memory:write')
+  async importCommit(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string, @Body() body: unknown) {
+    const c = await this.ctx(principal, projectId);
+    const input = parse(commitBody, body);
+    const results = await this.memory.commitImport(input.facts, c);
+    return { results, created: results.filter((r) => r.status === 'created').length };
   }
 
   @Get('access-log')

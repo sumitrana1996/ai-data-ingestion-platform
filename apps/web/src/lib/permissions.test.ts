@@ -11,7 +11,7 @@ describe('permissions', () => {
     expect(can(null, 'keys:write')).toBe(false);
   });
   it('shows every tab to admins and hides admin-only tabs from members', () => {
-    expect(visibleTabs(admin).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'memory', 'memorymap', 'agents', 'brain', 'connect', 'keys', 'usage', 'team', 'activity', 'settings']);
+    expect(visibleTabs(admin).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'memory', 'memorymap', 'import', 'agents', 'brain', 'connect', 'keys', 'usage', 'team', 'activity', 'settings']);
     expect(visibleTabs(member).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'memory', 'memorymap', 'agents', 'brain', 'connect', 'usage']);
     expect(visibleTabs(null).map((t) => t.tab)).toEqual(['sources', 'connections']);
   });
@@ -19,7 +19,7 @@ describe('permissions', () => {
     const names = (g: ReturnType<typeof sidebarGroups>) => g.map((x) => [x.heading, x.items.map((i) => i.tab)]);
     expect(names(sidebarGroups(admin))).toEqual([
       [null, ['overview', 'sources', 'connections', 'search']],
-      ['Agent memory', ['memory', 'memorymap', 'agents', 'brain', 'connect']],
+      ['Agent memory', ['memory', 'memorymap', 'import', 'agents', 'brain', 'connect']],
       ['Manage', ['keys', 'usage', 'team', 'activity', 'settings']],
     ]);
     expect(names(sidebarGroups(member))).toEqual([
