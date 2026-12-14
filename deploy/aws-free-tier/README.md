@@ -17,8 +17,9 @@ on purpose (5 projects, 20 sources, 5,000 documents, 5,000 searches a month) to 
 
 1. `.github/workflows/staging-release.yml` builds the four images on GitHub, smoke-tests the whole stack (including a
    write, read and list through the object store), and publishes them with `compose.yml` and `Caddyfile` as the
-   `staging-latest` release. It publishes only when the repository variable `CLERK_PUBLISHABLE_KEY` is set (public by
-   design; the dashboard image bakes it in).
+   `staging-latest` release. It publishes on pushes to `main` and manual runs, not on pull requests. The Clerk publishable key (public by
+   design; the dashboard image bakes it in) is read from `clerk-publishable-key.txt` in this folder, or from the
+   repository variable `CLERK_PUBLISHABLE_KEY` when that is set.
 2. `provision.py up` launches the instance. Its first-boot script adds swap, installs Docker, generates the database
    password, encryption key and object-store credentials (kept on the instance's disk), and installs a timer.
 3. The timer runs `/opt/ingest/update.sh` every 5 minutes. It downloads a new `staging-latest` release when there is one
