@@ -14,6 +14,9 @@ import { ObjectStorage, S3ObjectStorage } from './storage/object-storage.js';
 import { McpController } from './mcp/mcp.controller.js';
 import { McpService } from './mcp/mcp.service.js';
 import { MemoryService } from './memory/memory.service.js';
+import { MemoryOpsService } from './memory/memory-ops.service.js';
+import { MemoryController } from './memory/memory.controller.js';
+import { CHAT_PROVIDER, createChatProvider } from './memory/chat-provider.js';
 import { SearchController } from './search/search.controller.js';
 import { SearchService } from './search/search.service.js';
 import { UsageController } from './usage/usage.controller.js';
@@ -56,6 +59,7 @@ export class AppModule implements NestModule {
         DocumentsController,
         SearchController,
         McpController,
+        MemoryController,
         UsageController,
         QuotasController,
         MetricsController,
@@ -68,6 +72,8 @@ export class AppModule implements NestModule {
         SearchService,
         McpService,
         MemoryService,
+        MemoryOpsService,
+        { provide: CHAT_PROVIDER, useFactory: () => createChatProvider(config) },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },

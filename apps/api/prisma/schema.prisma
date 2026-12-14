@@ -82,6 +82,8 @@ enum JobTrigger {
 
 enum MemoryStatus {
   ACTIVE
+  /// Replaced by a newer fact (see supersedesId on the new one). Kept for history.
+  SUPERSEDED
   DELETED
 
   @@map("memory_status")
@@ -171,6 +173,7 @@ model ApiKey {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent   Agent?
 
   @@index([organizationId, projectId])
   @@map("api_keys")
@@ -329,6 +332,7 @@ model Document {
   source        DataSource        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
   activeVersion DocumentVersion?  @relation("ActiveVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
   versions      DocumentVersion[] @relation("Versions")
+  memoryLinks   MemoryLink[]
 
   @@unique([sourceId, externalId])
   @@index([organizationId, projectId, status])
@@ -452,6 +456,8 @@ model Memory {
   /// "api_key:<id>" of the agent that saved it.
   createdBy      String       @map("created_by")
   status         MemoryStatus @default(ACTIVE)
+  /// The older fact this one replaced.
+  supersedesId   String?      @unique @map("supersedes_id") @db.Uuid
   embeddingModel String?      @map("embedding_model")
   embeddingDimensions Int?    @map("embedding_dimensions")
   embedding      Unsupported("vector")?
@@ -459,6 +465,94 @@ model Memory {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  links          MemoryLink[]
+  supersedes     Memory?      @relation("Supersedes", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy   Memory?      @relation("Supersedes")
+
   @@index([organizationId, projectId, status, createdAt])
   @@map("memories")
+}
+
+/// A fact that points at a vault document, so recall can say where the full text lives.
+model MemoryLink {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  memoryId       String   @map("memory_id") @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  memory   Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([memoryId, documentId])
+  @@index([documentId])
+  @@index([organizationId, projectId])
+  @@map("memory_links")
+}
+
+/// The registry of agents using a project's memory: one row per API key that has called a memory tool.
+model Agent {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  apiKeyId       String    @unique @map("api_key_id") @db.Uuid
+  name           String
+  /// Which machine it runs on, for example "laptop". Set from the dashboard.
+  machine        String?
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, projectId])
+  @@map("agents")
+}
+
+/// One row per memory tool call: who called, what, how long it took and whether it worked.
+model MemoryAccessLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  apiKeyId       String   @map("api_key_id") @db.Uuid
+  agentName      String   @map("agent_name")
+  tool           String
+  /// The search text for recall and reflect. Never the content of a saved fact.
+  query          String?
+  resultCount    Int      @default(0) @map("result_count")
+  latencyMs      Int      @map("latency_ms")
+  ok             Boolean
+  error          String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, projectId, createdAt])
+  @@index([createdAt])
+  @@map("memory_access_log")
+}
+
+/// The nightly recall brief: a short summary of what the bank learned, one per project per day.
+model MemoryBrief {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  forDate        DateTime @map("for_date") @db.Date
+  body           String
+  factCount      Int      @map("fact_count")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([projectId, forDate])
+  @@map("memory_briefs")
+}
+
+/// A record of each export written to object storage, so health checks can see the last backup.
+model MemoryBackup {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  objectKey      String   @map("object_key")
+  factCount      Int      @map("fact_count")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([projectId, createdAt])
+  @@map("memory_backups")
 }

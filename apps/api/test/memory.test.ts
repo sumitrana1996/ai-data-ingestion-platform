@@ -34,8 +34,8 @@ describe('memory over MCP', () => {
     const names = async (auth: string) =>
       (await http.post('/v1/mcp').set('Authorization', auth).send(rpc('tools/list')).expect(200)).body.result.tools.map((x: { name: string }) => x.name);
     expect(await names(await t.key('docs', ['documents:read', 'search:query']))).toEqual(['search', 'get_document', 'list_documents', 'list_sources']);
-    expect(await names(await t.key('reader', ['memory:read']))).toEqual(['recall']);
-    expect(await names(await t.key('brain', MEM))).toEqual(['retain', 'recall', 'forget']);
+    expect(await names(await t.key('reader', ['memory:read']))).toEqual(['recall', 'get_brief']);
+    expect(await names(await t.key('brain', MEM))).toEqual(['retain', 'recall', 'forget', 'supersede', 'wrap_up', 'get_brief']);
     // Memory is project-wide: the per-connector endpoint never offers it.
   });
 

@@ -49,3 +49,20 @@ describe('recall and forget args', () => {
     expect(forgetArgs.safeParse({ memory_id: 'nope' }).success).toBe(false);
   });
 });
+
+import { briefArgs, reflectArgs, statusTags, supersedeArgs, wrapUpArgs } from './memory-rules.js';
+
+describe('phase 2 to 6 args', () => {
+  it('validate document links, supersede, wrap-up and reflect', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    expect(retainArgs.parse({ ...ok, document_ids: [id] }).document_ids).toEqual([id]);
+    expect(retainArgs.safeParse({ ...ok, document_ids: ['x'] }).success).toBe(false);
+    expect(retainArgs.safeParse({ ...ok, document_ids: Array(6).fill(id) }).success).toBe(false);
+    expect(supersedeArgs.parse({ memory_id: id, ...ok }).tags).toBeUndefined();
+    expect(wrapUpArgs.parse({ project: 'Ingest', status: 'Shipped the memory bank today.' })).toMatchObject({ project: 'ingest', context: 'session wrap-up' });
+    expect(wrapUpArgs.safeParse({ project: 'bad name', status: 'Shipped the memory bank today.' }).success).toBe(false);
+    expect(statusTags('ingest')).toEqual(['status', 'project:ingest']);
+    expect(reflectArgs.parse({ question: 'what is up' }).top_k).toBe(8);
+    expect(briefArgs.parse({})).toEqual({});
+  });
+});

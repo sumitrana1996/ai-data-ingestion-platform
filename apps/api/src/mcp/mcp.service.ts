@@ -4,7 +4,8 @@ import type { Principal } from '../auth/principal.js';
 import type { Scope } from '../auth/scopes.js';
 import { ApiError } from '../common/errors.js';
 import { uuid } from '../common/ids.js';
-import { forgetArgs, recallArgs, retainArgs } from '../memory/memory-rules.js';
+import { briefArgs, forgetArgs, recallArgs, reflectArgs, retainArgs, supersedeArgs, wrapUpArgs } from '../memory/memory-rules.js';
+import { MemoryOpsService } from '../memory/memory-ops.service.js';
 import { MemoryService } from '../memory/memory.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QuotaService } from '../quotas/quota.service.js';
@@ -22,6 +23,8 @@ export interface McpScope {
   projectId: string;
   sourceId?: string;
   requestId: string;
+  /** True when the server has a chat model configured, which turns on the reflect tool. */
+  reflect: boolean;
 }
 
 const searchArgs = z.object({
@@ -45,6 +48,8 @@ interface ToolDef {
   aggregateOnly?: boolean;
   /** Scopes the API key must hold for the tool to be offered and callable. */
   requires: Scope[];
+  /** Only offered when the server has a chat model for reflect. */
+  needsReflect?: boolean;
 }
 
 const DOC_SCOPES: Scope[] = ['documents:read', 'search:query'];
@@ -100,10 +105,48 @@ const TOOLS: ToolDef[] = [
   },
 ];
 
+const memoryTools: ToolDef[] = [
+  {
+    name: 'supersede',
+    description:
+      'Replace a saved fact with a corrected one (same rules as retain). The old fact is kept as history and no longer recalled. Use it when a fact changed or recall showed a conflict.',
+    schema: supersedeArgs,
+    aggregateOnly: true,
+    requires: ['memory:write'],
+  },
+  {
+    name: 'wrap_up',
+    description:
+      'At the end of a session, save the one current status fact for a project (what is done, what is next). It replaces the project\'s previous status fact and is tagged status and project:<name>.',
+    schema: wrapUpArgs,
+    aggregateOnly: true,
+    requires: ['memory:write'],
+  },
+  {
+    name: 'get_brief',
+    description: 'Read the latest recall brief: where each project stands and what the memory bank learned recently. Good to read at the start of a session.',
+    schema: briefArgs,
+    aggregateOnly: true,
+    requires: ['memory:read'],
+  },
+  {
+    name: 'reflect',
+    description:
+      'Answer a question by composing several saved facts with a language model. Slow (seconds to minutes): use recall for lookups and reflect only for a composed answer.',
+    schema: reflectArgs,
+    aggregateOnly: true,
+    requires: ['memory:read'],
+    needsReflect: true,
+  },
+];
+TOOLS.push(...memoryTools);
+/** Tools whose calls are written to the memory access log. */
+const MEMORY_TOOLS = new Set(['retain', 'recall', 'forget', 'supersede', 'wrap_up', 'get_brief', 'reflect']);
+
 const holds = (scope: McpScope, t: ToolDef) => t.requires.every((r) => scope.principal.scopes.includes(r));
 
 function toolsFor(scope: McpScope) {
-  return TOOLS.filter((t) => holds(scope, t) && !(scope.sourceId && t.aggregateOnly))
+  return TOOLS.filter((t) => holds(scope, t) && !(scope.sourceId && t.aggregateOnly) && (!t.needsReflect || scope.reflect))
     .map((t) => {
       const json = z.toJSONSchema(t.schema, { io: 'input' }) as Record<string, unknown>;
       delete json['$schema'];
@@ -122,6 +165,7 @@ export class McpService {
     private readonly search: SearchService,
     private readonly quotas: QuotaService,
     private readonly memory: MemoryService,
+    private readonly memoryOps: MemoryOpsService,
   ) {}
 
   /** Handles one JSON-RPC request. Returns null for notifications (nothing to send back). */
@@ -155,16 +199,39 @@ export class McpService {
     const tool = toolsFor(scope).find((t) => t.name === p?.name);
     if (!tool) return rpcError(id, RPC.invalidParams, `Unknown tool: ${String(p?.name)}`);
     const def = TOOLS.find((t) => t.name === tool.name)!;
+    const started = Date.now();
+    const log = (ok: boolean, resultCount: number, error?: string) => {
+      if (!MEMORY_TOOLS.has(tool.name)) return Promise.resolve();
+      const raw = p?.arguments as { query?: unknown; question?: unknown } | undefined;
+      const text = typeof raw?.query === 'string' ? raw.query : typeof raw?.question === 'string' ? raw.question : null;
+      return this.memoryOps.logCall({
+        organizationId: scope.organizationId,
+        projectId: scope.projectId,
+        apiKeyId: scope.principal.apiKeyId,
+        tool: tool.name,
+        query: text,
+        resultCount,
+        latencyMs: Date.now() - started,
+        ok,
+        error,
+      });
+    };
     const args = def.schema.safeParse(p?.arguments ?? {});
     if (!args.success) {
       const msg = args.error.issues.map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`).join('; ');
+      await log(false, 0, `Invalid arguments: ${msg}`);
       return rpcResult(id, toolError(`Invalid arguments: ${msg}`));
     }
     try {
       const data = await this.run(tool.name, args.data, scope);
+      await log(true, countResults(data));
       return rpcResult(id, { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], structuredContent: data, isError: false });
     } catch (err) {
-      if (err instanceof ApiError) return rpcResult(id, toolError(err.message));
+      if (err instanceof ApiError) {
+        await log(false, 0, err.message);
+        return rpcResult(id, toolError(err.message));
+      }
+      await log(false, 0, 'Internal error');
       throw err;
     }
   }
@@ -183,6 +250,16 @@ export class McpService {
         return this.memory.recall(args as z.infer<typeof recallArgs>, scope);
       case 'forget':
         return this.memory.forget(args as z.infer<typeof forgetArgs>, scope);
+      case 'supersede':
+        return this.memory.supersede(args as z.infer<typeof supersedeArgs>, scope);
+      case 'wrap_up':
+        return this.memory.wrapUp(args as z.infer<typeof wrapUpArgs>, scope);
+      case 'reflect':
+        return this.memory.reflect(args as z.infer<typeof reflectArgs>, scope);
+      case 'get_brief': {
+        const brief = await this.memoryOps.latestBrief(scope.organizationId, scope.projectId);
+        return { date: brief.forDate.toISOString().slice(0, 10), fact_count: brief.factCount, brief: brief.body };
+      }
       default:
         return this.runListSources(scope);
     }
@@ -289,8 +366,18 @@ function instructionsFor(scope: McpScope): string {
   const parts: string[] = [];
   if (names.has('search')) parts.push('Use `search` first, then `get_document` for full text.');
   if (names.has('recall')) parts.push('Use `recall` to look up saved facts before saying something is unknown.');
+  if (names.has('get_brief')) parts.push('Read `get_brief` at the start of a session.');
+  if (names.has('wrap_up')) parts.push('When the user says "wrap up", call `wrap_up` with one status fact.');
   if (names.has('retain')) parts.push('Use `retain` for one short durable fact with a real context. Never save transcripts.');
   return parts.join(' ') || 'No tools are available for this key.';
+}
+
+function countResults(data: Record<string, unknown>): number {
+  for (const key of ['memories', 'results', 'documents', 'sources']) {
+    const v = data[key];
+    if (Array.isArray(v)) return v.length;
+  }
+  return 1;
 }
 
 function toolError(message: string) {
