@@ -71,14 +71,14 @@ jobs:
           SITE_ADDRESS=:80
           PUBLIC_URL=http://localhost
           ENV
-          docker compose up -d
+          docker compose up -d || { docker compose ps -a; docker compose logs --no-color | tail -60; exit 1; }
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/v1/projects || true)
             [ "$code" = "401" ] && break
             sleep 3
           done
           echo "API through the proxy answered $code (expected 401 without credentials)"
-          [ "$code" = "401" ]
+          if [ "$code" != "401" ]; then docker compose ps -a; docker compose logs --no-color | tail -80; exit 1; fi
           docker compose ps
           [ "$(docker compose ps --status running -q | wc -l)" -ge 7 ]
           docker compose logs --no-color worker | tail -5

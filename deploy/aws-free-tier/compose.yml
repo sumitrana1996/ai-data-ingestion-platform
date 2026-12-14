@@ -50,7 +50,7 @@ services:
 
   # Object storage on the instance's own disk, so no AWS credentials ever live on the server.
   minio:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
     restart: unless-stopped
     mem_limit: 200m
     command: server /data
@@ -65,7 +65,7 @@ services:
       retries: 30
 
   minio-setup:
-    image: minio/mc:latest
+    image: quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z
     depends_on:
       minio: { condition: service_healthy }
     environment:
