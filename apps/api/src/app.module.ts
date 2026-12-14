@@ -11,6 +11,8 @@ import { APP_CONFIG, type AppConfig } from './config.js';
 import { DocumentsController } from './documents/documents.controller.js';
 import { EmbeddingProvider, createEmbeddingProvider } from './embeddings/embedding-provider.js';
 import { ObjectStorage, S3ObjectStorage } from './storage/object-storage.js';
+import { McpController } from './mcp/mcp.controller.js';
+import { McpService } from './mcp/mcp.service.js';
 import { SearchController } from './search/search.controller.js';
 import { SearchService } from './search/search.service.js';
 import { UsageController } from './usage/usage.controller.js';
@@ -52,6 +54,7 @@ export class AppModule implements NestModule {
         JobsController,
         DocumentsController,
         SearchController,
+        McpController,
         UsageController,
         QuotasController,
         MetricsController,
@@ -62,6 +65,7 @@ export class AppModule implements NestModule {
         { provide: EmbeddingProvider, useFactory: () => createEmbeddingProvider(config) },
         { provide: ObjectStorage, useFactory: () => new S3ObjectStorage(config) },
         SearchService,
+        McpService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },

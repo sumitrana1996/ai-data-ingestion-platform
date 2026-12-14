@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/api';
+import { McpCard } from './mcp-card';
 
 interface Key {
   id: string;
@@ -81,6 +82,7 @@ export function KeysTab({ projectId }: { projectId: string }) {
           </tbody>
         </table>
       </div>
+      <McpCard projectId={projectId} />
     </>
   );
 }
