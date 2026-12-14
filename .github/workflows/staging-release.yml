@@ -14,6 +14,12 @@ on:
 permissions:
   contents: write
 
+# This repository uses SHA-256 object IDs; the runner's git defaults to SHA-1 and cannot fetch it.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultObjectFormat
+  GIT_CONFIG_VALUE_0: sha256
+
 concurrency:
   group: staging-release
   cancel-in-progress: true
