@@ -6,7 +6,7 @@ name: Staging release
 
 on:
   pull_request:
-    paths: ['deploy/aws-free-tier/**', '.github/workflows/staging-release.yml', 'apps/*/Dockerfile', 'workers/Dockerfile']
+    paths: ['deploy/aws-free-tier/**', '.github/workflows/staging-release.yml', 'apps/*/Dockerfile', 'workers/Dockerfile', 'apps/api/prisma/**', 'apps/api/package.json']
   push:
     branches: [main]
   workflow_dispatch:
