@@ -37,7 +37,7 @@ const createBody = z.discriminatedUnion('type', [
       bucket: z.string().min(3).max(63),
       prefix: z.string().max(1024).default(''),
       region: z.string().min(1).max(32),
-      /** Only for S3-compatible stores such as MinIO; leave unset for AWS. */
+      /** Only for S3-compatible stores such as SeaweedFS or Cloudflare R2; leave unset for AWS. */
       endpoint: z.string().url().optional(),
     }),
     /** Omit to use the platform's own IAM role with a bucket policy granting access. */

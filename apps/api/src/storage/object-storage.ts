@@ -1,7 +1,7 @@
 import { DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { AppConfig } from '../config.js';
 
-/** Where uploaded files live. S3 in production and MinIO locally; in memory for tests. */
+/** Where uploaded files live. S3 in production and SeaweedFS locally; in memory for tests. */
 export abstract class ObjectStorage {
   abstract readonly bucket: string;
   abstract put(key: string, body: Buffer, contentType?: string): Promise<void>;

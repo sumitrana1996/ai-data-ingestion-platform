@@ -10,6 +10,9 @@ generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
   moduleFormat = "esm"
+  // Emit ".js" import specifiers. Without it Prisma guesses from tsconfig.json, which the Docker build does not
+  // have yet when "prisma generate" runs, and the compiled API then fails to start with ERR_MODULE_NOT_FOUND.
+  importFileExtension = "js"
 }
 
 datasource db {
