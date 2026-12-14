@@ -28,6 +28,8 @@ import { PrismaService } from './prisma/prisma.service.js';
 import { ProjectAccess } from './projects/project-access.service.js';
 import { AccountController } from './account/account.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
+import { OAuthController } from './oauth/oauth.controller.js';
+import { OAuthService } from './oauth/oauth.service.js';
 import { SourcesController } from './sources/sources.controller.js';
 
 /**
@@ -45,6 +47,7 @@ export class AppModule implements NestModule {
         ProjectsController,
         ApiKeysController,
         SourcesController,
+        OAuthController,
         UploadsController,
         JobsController,
         DocumentsController,
@@ -65,6 +68,7 @@ export class AppModule implements NestModule {
         PrismaService,
         AuditService,
         CredentialsCipher,
+        OAuthService,
         ProjectAccess,
         JobsService,
         QuotaService,

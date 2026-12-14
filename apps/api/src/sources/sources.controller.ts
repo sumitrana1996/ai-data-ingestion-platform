@@ -12,7 +12,7 @@ import { parse } from '../common/validation.js';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { ObjectStorage } from '../storage/object-storage.js';
 import { CredentialsCipher } from '../crypto/credentials-cipher.js';
-import type { DataSource, Pipeline } from '../generated/prisma/client.js';
+import type { ConnectorCredential, DataSource, Pipeline, Prisma } from '../generated/prisma/client.js';
 import { ACTIVE_STATUSES, JobsService, toJobJson } from '../jobs/jobs.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
@@ -95,7 +95,9 @@ const createBody = z.discriminatedUnion('type', [
     /** Notion indexes every page shared with the integration, so there is little to configure. */
     config: z.object({ max_pages: z.number().int().min(1).max(50_000).optional() }).default({}),
     /** An internal integration token from notion.so/my-integrations. */
-    credential: z.object({ token: z.string().min(10) }),
+    credential: z.object({ token: z.string().min(10) }).optional(),
+    /** Instead of `credential`: a connection made with the Connect button (POST /v1/oauth/complete). */
+    oauth_credential_id: uuid.optional(),
     schedule_minutes: schedule,
   }),
   z.object({
@@ -125,7 +127,9 @@ const createBody = z.discriminatedUnion('type', [
     credential: z.object({
       client_email: z.string().email().max(320),
       private_key: z.string().min(100).max(10_000).includes('PRIVATE KEY'),
-    }),
+    }).optional(),
+    /** Instead of `credential`: a connection made with the Connect button (POST /v1/oauth/complete). */
+    oauth_credential_id: uuid.optional(),
     schedule_minutes: schedule,
   }),
   z.object({
@@ -141,7 +145,9 @@ const createBody = z.discriminatedUnion('type', [
       })
       .default({}),
     /** A bot token (xoxb-...) from the Slack app. */
-    credential: z.object({ token: z.string().min(10).max(500) }),
+    credential: z.object({ token: z.string().min(10).max(500) }).optional(),
+    /** Instead of `credential`: a connection made with the Connect button (POST /v1/oauth/complete). */
+    oauth_credential_id: uuid.optional(),
     schedule_minutes: schedule,
   }),
   z.object({
@@ -156,7 +162,9 @@ const createBody = z.discriminatedUnion('type', [
       max_items: z.number().int().min(1).max(100_000).optional(),
     }),
     /** A personal access token with read access to the repositories. */
-    credential: z.object({ token: z.string().min(10).max(500) }),
+    credential: z.object({ token: z.string().min(10).max(500) }).optional(),
+    /** Instead of `credential`: a connection made with the Connect button (POST /v1/oauth/complete). */
+    oauth_credential_id: uuid.optional(),
     schedule_minutes: schedule,
   }),
   z.object({
@@ -239,13 +247,28 @@ const updateBody = z
     config: z.record(z.string(), z.unknown()),
     /** Replaces the stored credential, in the same shape as when the source was created. */
     credential: z.unknown(),
+    /** Reconnect: replaces the stored credential with a new connection made with the Connect button, and resumes the source. */
+    oauth_credential_id: uuid,
   })
   .partial()
   .refine((v) => Object.values(v).some((x) => x !== undefined), 'Send at least one field to change');
 
-type SourceWithPipeline = DataSource & { pipelines: Pipeline[] };
+type SourceWithPipeline = DataSource & { pipelines: Pipeline[]; credential?: ConnectorCredential | null };
 
-function toSourceJson(s: SourceWithPipeline) {
+/** How the source signs in, for the Connections tab. Reads the account label from the encrypted secret; never returns tokens. */
+function connectionOf(s: SourceWithPipeline, cipher: CredentialsCipher) {
+  if (!s.credential) return null;
+  try {
+    const secret = JSON.parse(cipher.decrypt(s.credential.encryptedSecret)) as { oauth?: boolean; account?: unknown };
+    return secret.oauth === true
+      ? { type: 'oauth' as const, account: typeof secret.account === 'string' ? secret.account : null }
+      : { type: 'manual' as const, account: null };
+  } catch {
+    return null;
+  }
+}
+
+function toSourceJson(s: SourceWithPipeline, cipher: CredentialsCipher) {
   const pipeline = s.pipelines[0];
   return {
     id: s.id,
@@ -255,6 +278,7 @@ function toSourceJson(s: SourceWithPipeline) {
     config: s.config,
     connector_version: s.connectorVersion,
     has_credential: s.credentialId !== null,
+    connection: connectionOf(s, cipher),
     status: s.status,
     status_reason: s.statusReason,
     pipeline: pipeline
@@ -285,8 +309,16 @@ export class SourcesController {
     await this.quotas.assert(project.organizationId, 'sources');
 
     const source = await this.prisma.$transaction(async (tx) => {
-      const credential =
-        input.type !== 'upload' && input.credential
+      const oauthId = 'oauth_credential_id' in input ? input.oauth_credential_id : undefined;
+      if (oauthId && input.type !== 'upload' && 'credential' in input && input.credential) {
+        throw ApiError.badRequest('Send either credential or oauth_credential_id, not both');
+      }
+      if (['notion', 'google_drive', 'slack', 'github'].includes(input.type) && !oauthId && !('credential' in input && input.credential)) {
+        throw ApiError.badRequest('Send a credential, or connect the account first and send oauth_credential_id');
+      }
+      const credential = oauthId
+        ? await this.claimOAuthCredential(tx, project.organizationId, oauthId, input.type)
+        : input.type !== 'upload' && input.credential
           ? await tx.connectorCredential.create({
               data: {
                 organizationId: project.organizationId,
@@ -322,13 +354,13 @@ export class SourcesController {
             },
           },
         },
-        include: { pipelines: true },
+        include: { pipelines: true, credential: true },
       });
       await this.audit.record(principal, 'source.create', `source:${created.id}`, { type: input.type }, tx);
       return created;
     });
     res.status(201);
-    return toSourceJson(source);
+    return toSourceJson(source, this.cipher);
   }
 
   @Get()
@@ -339,16 +371,16 @@ export class SourcesController {
     if (principal.kind === 'api_key' && project_id && project_id !== principal.projectId) return { data: [] };
     const sources = await this.prisma.dataSource.findMany({
       where,
-      include: { pipelines: true },
+      include: { pipelines: true, credential: true },
       orderBy: { createdAt: 'asc' },
     });
-    return { data: sources.map(toSourceJson) };
+    return { data: sources.map((s) => toSourceJson(s, this.cipher)) };
   }
 
   @Get(':sourceId')
   @RequireScope('sources:read')
   async get(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string) {
-    return toSourceJson(await this.load(principal, sourceId));
+    return toSourceJson(await this.load(principal, sourceId), this.cipher);
   }
 
   /** Starts a sync now. Send an Idempotency-Key header to make retries safe. */
@@ -421,6 +453,9 @@ export class SourcesController {
       if (!schema) throw ApiError.badRequest('Upload sources have no settings to change');
       config = parse(schema, input.config);
     }
+    if (input.oauth_credential_id !== undefined && input.credential !== undefined) {
+      throw ApiError.badRequest('Send either credential or oauth_credential_id, not both');
+    }
     let credential: unknown;
     if (input.credential !== undefined) {
       const schema = credentialSchemas.get(source.type.toLowerCase());
@@ -439,6 +474,17 @@ export class SourcesController {
         data['config'] = config;
         // Checkpoints (such as an incremental watermark) belong to the old settings, so the next sync starts afresh.
         await tx.sourceSyncState.deleteMany({ where: { sourceId: source.id } });
+      }
+      if (input.oauth_credential_id !== undefined) {
+        const fresh = await this.claimOAuthCredential(tx, source.organizationId, input.oauth_credential_id, source.type.toLowerCase());
+        data['credentialId'] = fresh.id;
+        // The old connection is no longer used by anything.
+        if (source.credentialId) await tx.connectorCredential.deleteMany({ where: { id: source.credentialId } });
+        // A revoked connection pauses the source; a fresh one starts it again.
+        if (source.status === 'PAUSED' && input.status === undefined) {
+          data['status'] = 'ACTIVE';
+          data['statusReason'] = null;
+        }
       }
       if (credential !== undefined) {
         const encryptedSecret = this.cipher.encrypt(JSON.stringify(credential));
@@ -462,11 +508,11 @@ export class SourcesController {
         principal,
         'source.update',
         `source:${source.id}`,
-        { fields: Object.keys(input), config_changed: config !== undefined, credential_replaced: credential !== undefined },
+        { fields: Object.keys(input), config_changed: config !== undefined, credential_replaced: credential !== undefined || input.oauth_credential_id !== undefined },
         tx,
       );
     });
-    return toSourceJson(await this.load(principal, sourceId));
+    return toSourceJson(await this.load(principal, sourceId), this.cipher);
   }
 
   /**
@@ -500,10 +546,19 @@ export class SourcesController {
     }
   }
 
+  /** Takes a connection made with the Connect button (not yet used by any source) for the given source type. */
+  private async claimOAuthCredential(tx: Prisma.TransactionClient, organizationId: string, id: string, type: string) {
+    const found = await tx.connectorCredential.findFirst({
+      where: { id, organizationId, provider: type, sources: { none: {} } },
+    });
+    if (!found) throw ApiError.badRequest('That connection was not found, has expired or is already used; connect again');
+    return found;
+  }
+
   private async load(principal: Principal, sourceId: string): Promise<SourceWithPipeline> {
     const source = await this.prisma.dataSource.findFirst({
       where: { id: parse(uuid, sourceId), ...this.access.scope(principal) },
-      include: { pipelines: true },
+      include: { pipelines: true, credential: true },
     });
     if (!source) throw ApiError.notFound('Source');
     return source;

@@ -19,6 +19,12 @@ describe('loadConfig', () => {
     expect(config.CLERK_AUTHORIZED_PARTIES).toEqual(['https://a.com', 'https://b.com']);
   });
 
+  it('treats empty OAuth settings as unset and trims the redirect address', () => {
+    expect(loadConfig({ ...valid, OAUTH_REDIRECT_BASE_URL: '', GOOGLE_OAUTH_CLIENT_ID: '' })).toMatchObject({ OAUTH_REDIRECT_BASE_URL: undefined, GOOGLE_OAUTH_CLIENT_ID: undefined });
+    expect(loadConfig({ ...valid, OAUTH_REDIRECT_BASE_URL: 'https://app.example.com//' }).OAUTH_REDIRECT_BASE_URL).toBe('https://app.example.com');
+    expect(() => loadConfig({ ...valid, OAUTH_REDIRECT_BASE_URL: 'not a url' })).toThrow(/OAUTH_REDIRECT_BASE_URL/);
+  });
+
   it('rejects an encryption key that is not 32 bytes', () => {
     expect(() => loadConfig({ ...valid, CREDENTIALS_ENCRYPTION_KEY: randomBytes(16).toString('base64') })).toThrow(
       /CREDENTIALS_ENCRYPTION_KEY: must be 32 bytes/,

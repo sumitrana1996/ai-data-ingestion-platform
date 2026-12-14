@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { api } from '@/lib/api';
+import { api, post } from '@/lib/api';
+import { saveIntent } from '@/lib/oauth';
 import {
   SCHEDULE_OPTIONS, buildConfig, buildCredential, configFields, configReady, configToForm, credentialFields, credentialReady, describeSchedule, scheduleValue,
 } from '@/lib/source-management';
@@ -14,6 +15,8 @@ export interface ManagedSource {
   status_reason: string | null;
   config: Record<string, unknown>;
   has_credential: boolean;
+  /** How the source signs in; `account` is the connected account's name for OAuth sources. */
+  connection?: { type: 'oauth' | 'manual'; account: string | null } | null;
   pipeline: { id: string; schedule_minutes: number | null } | null;
 }
 
@@ -44,7 +47,10 @@ export function SourceRow({
     <tr>
       <td>
         {source.name}
-        <div className="muted">{source.type} · {describeSchedule(source.pipeline?.schedule_minutes)}</div>
+        <div className="muted">
+          {source.type} · {describeSchedule(source.pipeline?.schedule_minutes)}
+          {source.connection?.type === 'oauth' && <> · Connected{source.connection.account ? ` as ${source.connection.account}` : ''}</>}
+        </div>
       </td>
       <td>
         {source.status !== 'ACTIVE' && <span className="badge bad">{source.status}</span>}
@@ -58,7 +64,25 @@ export function SourceRow({
         <button className="link" disabled={busy} onClick={() => void patch({ status: paused ? 'ACTIVE' : 'PAUSED' })}>{paused ? 'Resume' : 'Pause'}</button>
         {' · '}
         <button className="link" onClick={() => { setSettings(configToForm(source.type, source.config)); setName(source.name); setMode(mode === 'edit' ? 'view' : 'edit'); }}>Edit</button>
-        {fields.length > 0 && (<>{' · '}<button className="link" onClick={() => setMode(mode === 'credential' ? 'view' : 'credential')}>Replace credentials</button></>)}
+        {source.connection?.type === 'oauth' && (
+          <>
+            {' · '}
+            <button
+              className={paused ? 'primary' : 'link'}
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  saveIntent(window.sessionStorage, { reconnectSourceId: source.id });
+                  const { authorize_url } = await post<{ authorize_url: string }>(`/v1/oauth/${source.type}/start`);
+                  window.location.assign(authorize_url);
+                })
+              }
+            >
+              Reconnect
+            </button>
+          </>
+        )}
+        {fields.length > 0 && source.connection?.type !== 'oauth' && (<>{' · '}<button className="link" onClick={() => setMode(mode === 'credential' ? 'view' : 'credential')}>Replace credentials</button></>)}
         {' · '}
         <button
           className="link bad"

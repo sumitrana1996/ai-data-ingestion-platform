@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_SOURCES, buildAppSource, driveFolderId, isReady, parseServiceAccount, splitList } from './app-sources';
+import { APP_SOURCES, buildAppSource, buildOAuthSource, isReadyOAuth, oauthFields, driveFolderId, isReady, parseServiceAccount, splitList } from './app-sources';
 
 const byType = (t: string) => APP_SOURCES.find((a) => a.type === t)!;
 
@@ -79,5 +79,30 @@ describe('app sources', () => {
   it('every connector has a unique type and at least one field', () => {
     expect(new Set(APP_SOURCES.map((a) => a.type)).size).toBe(APP_SOURCES.length);
     for (const a of APP_SOURCES) expect(a.fields.length).toBeGreaterThan(0);
+  });
+});
+
+describe('connected accounts', () => {
+  it('asks only for non-secret fields after connecting', () => {
+    expect(oauthFields(byType('github')).map((f) => f.key)).toEqual(['repos', 'api_url']);
+    expect(oauthFields(byType('notion'))).toEqual([]);
+    expect(oauthFields(byType('google_drive')).map((f) => f.key)).toEqual(['folder']);
+  });
+  it('is ready without a token once the other required fields are filled', () => {
+    expect(isReadyOAuth(byType('notion'), {})).toBe(true);
+    expect(isReadyOAuth(byType('github'), {})).toBe(false);
+    expect(isReadyOAuth(byType('github'), { repos: 'acme/docs' })).toBe(true);
+    expect(isReadyOAuth(byType('github'), { repos: 'nope' })).toBe(false);
+    expect(isReadyOAuth(byType('google_drive'), { folder: 'https://drive.google.com/drive/folders/abc123' })).toBe(true);
+  });
+  it('builds a source that refers to the connection and carries no secret', () => {
+    expect(buildOAuthSource(byType('github'), 'p1', ' Docs ', { repos: 'acme/docs, acme/api' }, 'cred-1')).toEqual({
+      type: 'github',
+      project_id: 'p1',
+      name: 'Docs',
+      config: { repos: ['acme/docs', 'acme/api'] },
+      oauth_credential_id: 'cred-1',
+      schedule_minutes: 1440,
+    });
   });
 });

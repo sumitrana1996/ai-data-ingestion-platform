@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** An env var that is set to an empty string counts as unset. */
+const optionalText = z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional());
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3000),
@@ -30,6 +33,20 @@ const schema = z.object({
   METRICS_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(16).optional()),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(600),
   MAX_FILE_MB: z.coerce.number().int().min(1).max(2048).default(100),
+  /**
+   * Public address of the dashboard, for example https://app.example.com. OAuth providers send the user back to
+   * `<this>/oauth/callback`, so register exactly that address with each provider. Leave empty to turn "Connect" off.
+   */
+  OAUTH_REDIRECT_BASE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()).transform((v) => v?.replace(/\/+$/, '')),
+  /** Per-provider OAuth app credentials. A provider shows a Connect button only when both of its values are set. */
+  GOOGLE_OAUTH_CLIENT_ID: optionalText,
+  GOOGLE_OAUTH_CLIENT_SECRET: optionalText,
+  NOTION_OAUTH_CLIENT_ID: optionalText,
+  NOTION_OAUTH_CLIENT_SECRET: optionalText,
+  SLACK_OAUTH_CLIENT_ID: optionalText,
+  SLACK_OAUTH_CLIENT_SECRET: optionalText,
+  GITHUB_OAUTH_CLIENT_ID: optionalText,
+  GITHUB_OAUTH_CLIENT_SECRET: optionalText,
   CLERK_AUTHORIZED_PARTIES: z
     .string()
     .optional()

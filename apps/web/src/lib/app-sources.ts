@@ -139,3 +139,21 @@ export function buildAppSource(app: AppSource, projectId: string, name: string, 
   const { config, credential } = app.build(values);
   return { type: app.type, project_id: projectId, name: name.trim(), config, credential, schedule_minutes: 1440 };
 }
+
+/** Connectors that can be connected with the Connect button; the secret fields are not asked for then. */
+export const OAUTH_TYPES = ['google_drive', 'notion', 'slack', 'github'] as const;
+
+/** Fields to ask for after the account is connected: everything except the secrets the provider hands over itself. */
+export function oauthFields(app: AppSource): AppField[] {
+  return app.fields.filter((f) => !f.secret);
+}
+
+export function isReadyOAuth(app: AppSource, values: Record<string, string>): boolean {
+  return oauthFields(app).every((f) => f.optional || (values[f.key] ?? '').trim() !== '') && !app.check?.({ ...values, key: values.key ?? '' });
+}
+
+/** Builds the API request body for a source that uses a connection made with the Connect button. */
+export function buildOAuthSource(app: AppSource, projectId: string, name: string, values: Record<string, string>, credentialId: string) {
+  const { config } = app.build(values);
+  return { type: app.type, project_id: projectId, name: name.trim(), config, oauth_credential_id: credentialId, schedule_minutes: 1440 };
+}
