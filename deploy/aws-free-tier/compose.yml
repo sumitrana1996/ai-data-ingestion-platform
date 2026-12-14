@@ -1,0 +1,144 @@
+# Staging stack for one small AWS instance (t2.micro, 1 GB). Images are loaded from the staging release, not built here.
+# Everything is started by /opt/ingest/update.sh; see README.md.
+name: ingest
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/ingest
+  CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY}
+  S3_ENDPOINT: http://minio:9000
+  S3_REGION: us-east-1
+  S3_BUCKET: ingest-artifacts
+  S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+  S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+  EMBEDDINGS_PROVIDER: openai
+  OPENAI_API_KEY: ${OPENAI_API_KEY}
+  EMBEDDING_MODEL: text-embedding-3-small
+  EMBEDDING_DIMENSIONS: "1536"
+  # Staging guards for the OpenAI bill and the small disk. Raise them in /opt/ingest/.env.
+  QUOTA_MAX_PROJECTS: ${QUOTA_MAX_PROJECTS:-5}
+  QUOTA_MAX_SOURCES: ${QUOTA_MAX_SOURCES:-20}
+  QUOTA_MAX_DOCUMENTS: ${QUOTA_MAX_DOCUMENTS:-5000}
+  QUOTA_MAX_SEARCHES_PER_MONTH: ${QUOTA_MAX_SEARCHES_PER_MONTH:-5000}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    mem_limit: 300m
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40", "-c", "work_mem=4MB", "-c", "maintenance_work_mem=32MB"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ingest
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ingest"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 48m
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Object storage on the instance's own disk, so no AWS credentials ever live on the server.
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    mem_limit: 200m
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes: [miniodata:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  minio-setup:
+    image: minio/mc:latest
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
+    command: ["mb", "--ignore-existing", "local/ingest-artifacts"]
+
+  migrate:
+    image: ingest-api-migrate:staging
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/ingest
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    image: ingest-api:staging
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 240m
+    environment:
+      <<: *app-env
+      NODE_OPTIONS: --max-old-space-size=160
+      API_PORT: "3000"
+      REDIS_URL: redis://redis:6379
+      METRICS_TOKEN: ${METRICS_TOKEN}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY}
+      CLERK_AUTHORIZED_PARTIES: ${PUBLIC_URL}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    image: ingest-web:staging
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 200m
+    environment:
+      NODE_OPTIONS: --max-old-space-size=128
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY}
+      API_URL: http://api:3000
+    depends_on: [api]
+
+  worker:
+    image: ingest-worker:staging
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 280m
+    environment:
+      <<: *app-env
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      ALLOW_PRIVATE_HOSTS: "false"
+      WORKER_CONCURRENCY: "1"
+      WORKER_LEASE_SECONDS: "120"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      minio-setup: { condition: service_completed_successfully }
+    stop_grace_period: 60s
+
+  # HTTPS with an automatic certificate. Only this container is published; the API and database stay internal.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 48m
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [web, api]
+
+volumes:
+  pgdata:
+  miniodata:
+  caddydata:

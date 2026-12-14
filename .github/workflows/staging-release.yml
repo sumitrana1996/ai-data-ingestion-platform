@@ -1,0 +1,96 @@
+# Builds the app images and publishes them as the "staging-latest" release. The staging server (deploy/aws-free-tier)
+# checks that release every 5 minutes and updates itself. Images are always built and smoke-tested; they are
+# published only when the repository variable CLERK_PUBLISHABLE_KEY is set (it is public by design and is baked
+# into the dashboard image). Without it the dashboard is built with a placeholder key and nothing is published.
+name: Staging release
+
+on:
+  push:
+    branches: [main, staging-deploy]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: staging-release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build images and publish staging-latest
+    runs-on: ubuntu-latest
+    env:
+      CLERK_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY || 'pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Check out by branch name: this repository uses 64-character (SHA-256) commit hashes.
+          ref: ${{ github.ref_name }}
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with: { context: ., file: apps/api/Dockerfile, target: runtime, load: true, tags: "ingest-api:staging", cache-from: "type=gha,scope=api", cache-to: "type=gha,mode=max,scope=api" }
+      - name: Build migration image
+        uses: docker/build-push-action@v6
+        with: { context: ., file: apps/api/Dockerfile, target: migrate, load: true, tags: "ingest-api-migrate:staging", cache-from: "type=gha,scope=api" }
+      - name: Build worker image
+        uses: docker/build-push-action@v6
+        with: { context: ., file: workers/Dockerfile, load: true, tags: "ingest-worker:staging", cache-from: "type=gha,scope=worker", cache-to: "type=gha,mode=max,scope=worker" }
+      - name: Build dashboard image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: true
+          tags: "ingest-web:staging"
+          build-args: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ env.CLERK_KEY }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Smoke test the staging stack
+        working-directory: deploy/aws-free-tier
+        run: |
+          cat > .env <<ENV
+          POSTGRES_PASSWORD=smoke
+          CREDENTIALS_ENCRYPTION_KEY=$(openssl rand -base64 32)
+          METRICS_TOKEN=smoke-metrics-token-1234
+          MINIO_ROOT_USER=smokeuser
+          MINIO_ROOT_PASSWORD=smokepassword123
+          OPENAI_API_KEY=sk-smoke
+          CLERK_SECRET_KEY=sk_test_smoke
+          SITE_ADDRESS=:80
+          PUBLIC_URL=http://localhost
+          ENV
+          docker compose up -d
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/v1/projects || true)
+            [ "$code" = "401" ] && break
+            sleep 3
+          done
+          echo "API through the proxy answered $code (expected 401 without credentials)"
+          [ "$code" = "401" ]
+          docker compose ps
+          [ "$(docker compose ps --status running -q | wc -l)" -ge 7 ]
+          docker compose logs --no-color worker | tail -5
+          docker compose down -v
+
+      - name: Package images
+        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' }}
+        run: |
+          mkdir release
+          for n in api api-migrate worker web; do
+            docker save "ingest-$n:staging" | gzip -1 > "release/ingest-$n.tar.gz"
+          done
+          cp deploy/aws-free-tier/compose.yml deploy/aws-free-tier/Caddyfile release/
+          ls -lh release
+
+      - name: Publish staging-latest
+        if: ${{ vars.CLERK_PUBLISHABLE_KEY != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete staging-latest --yes --cleanup-tag || true
+          gh release create staging-latest release/* --prerelease --target "${{ github.ref_name }}" \
+            --title "Staging build" --notes "Built from ${{ github.ref_name }} at ${{ github.sha }}. Used by the staging server; not a versioned release."
