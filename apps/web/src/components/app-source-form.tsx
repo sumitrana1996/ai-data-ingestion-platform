@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api, post } from '@/lib/api';
 import { APP_SOURCES, OAUTH_TYPES, buildAppSource, buildOAuthSource, isReady, isReadyOAuth, oauthFields } from '@/lib/app-sources';
 import { saveIntent, takePending, type PendingConnection } from '@/lib/oauth';
+import { PICK_FIELD, isPickable } from '@/lib/resource-picker';
+import { ResourcePicker } from './resource-picker';
 
 type Provider = { source_type: string; label: string };
 
@@ -15,6 +17,8 @@ export function AppSourceForm({ projectId, busy, run, initialType, bare, lockTyp
   // A finished connection waiting to be attached to a new source, and whether the user chose to paste keys instead.
   const [connection, setConnection] = useState<PendingConnection | null>(null);
   const [manual, setManual] = useState(false);
+  // Ids chosen in the picker (folder, repositories or channels); empty means everything the account can read.
+  const [picked, setPicked] = useState<string[]>([]);
   const [error, setError] = useState('');
   const autoStarted = useRef(false);
   const app = APP_SOURCES.find((a) => a.type === typeKey)!;
@@ -34,7 +38,8 @@ export function AppSourceForm({ projectId, busy, run, initialType, bare, lockTyp
   useEffect(() => {
     if (!connection || autoStarted.current) return;
     const target = APP_SOURCES.find((a) => a.type === connection.source_type);
-    if (!target || !oauthFields(target).every((f) => f.optional)) return;
+    // Drive, GitHub and Slack ask what to index first; the others start right away.
+    if (!target || isPickable(target.type) || !oauthFields(target).every((f) => f.optional)) return;
     autoStarted.current = true;
     const label = `${target.label}${connection.account ? ` (${connection.account})` : ''}`;
     void run(async () => {
@@ -61,18 +66,21 @@ export function AppSourceForm({ projectId, busy, run, initialType, bare, lockTyp
   }
 
   const useConnect = canConnect && !manual;
-  const fields = connected ? oauthFields(app) : useConnect ? [] : app.fields;
+  const picking = connected !== null && isPickable(typeKey);
+  const pickKey = picking ? PICK_FIELD[typeKey] : undefined;
+  const fields = (connected ? oauthFields(app) : useConnect ? [] : app.fields).filter((f) => f.key !== pickKey);
+  const finalValues = pickKey ? { ...values, [pickKey]: picked.join(' ') } : values;
   const shownName = name || (connected ? `${app.label}${connected.account ? ` (${connected.account})` : ''}` : '');
-  const ready = shownName.trim() !== '' && (connected ? isReadyOAuth(app, values) : isReady(app, values));
+  const ready = shownName.trim() !== '' && (connected ? isReadyOAuth(app, finalValues) : isReady(app, values));
 
   return (
     <div className={bare ? 'wiz-form' : 'card'}>
       {!bare && <h3 style={{ marginTop: 0 }}>Connect an app</h3>}
-      {connected && <p className="ok" role="status">Connected. Adding your {app.label} source and starting the first sync…</p>}
+      {connected && !picking && <p className="ok" role="status">Connected. Adding your {app.label} source and starting the first sync…</p>}
       <p className="muted">{connected || useConnect ? `Sign in with your own ${app.label} account. No keys to copy; access is read-only where the provider allows it.` : app.help}</p>
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="row">
-        {!lockType && <select value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setValues({}); setManual(false); }} aria-label="App">
+        {!lockType && <select value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setValues({}); setPicked([]); setManual(false); }} aria-label="App">
           {APP_SOURCES.map((a) => (
             <option key={a.type} value={a.type}>{a.label}{providers.some((p) => p.source_type === a.type) ? ' · Connect' : ''}</option>
           ))}
@@ -86,6 +94,9 @@ export function AppSourceForm({ projectId, busy, run, initialType, bare, lockTyp
           <>
             {connected && <span className="badge ok">Connected{connected.account ? ` as ${connected.account}` : ''}</span>}
             <input value={shownName} onChange={(e) => setName(e.target.value)} placeholder="Source name" aria-label="App source name" />
+            {picking && connected && (
+              <ResourcePicker type={typeKey as 'google_drive' | 'github' | 'slack'} credentialId={connected.credential_id} value={picked} onChange={setPicked} />
+            )}
             {fields.map((f) =>
               f.multiline ? (
                 <textarea
@@ -116,10 +127,11 @@ export function AppSourceForm({ projectId, busy, run, initialType, bare, lockTyp
               disabled={busy || !ready}
               onClick={() =>
                 void run(async () => {
-                  const body = connected ? buildOAuthSource(app, projectId, shownName, values, connected.credential_id) : buildAppSource(app, projectId, name, values);
+                  const body = connected ? buildOAuthSource(app, projectId, shownName, finalValues, connected.credential_id) : buildAppSource(app, projectId, name, values);
                   await post('/v1/sources', body);
                   setName('');
                   setValues({});
+                  setPicked([]);
                   if (connected) setConnection(null);
                 })
               }

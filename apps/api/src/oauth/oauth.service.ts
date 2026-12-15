@@ -33,6 +33,12 @@ export interface OAuthSecret {
   account?: string;
 }
 
+/** One thing a source can be limited to: a Drive folder, a GitHub repository (owner/name) or a Slack channel. */
+export interface ResourceChoice {
+  id: string;
+  name: string;
+}
+
 @Injectable()
 export class OAuthService {
   constructor(
@@ -99,6 +105,67 @@ export class OAuthService {
       },
     });
     return { credential_id: credential.id, source_type: provider.sourceType, account: secret.account ?? null };
+  }
+
+  /**
+   * Lists what a fresh, not yet used connection can reach, so the user can pick what a source indexes instead of
+   * everything: Drive folders (one level at a time), GitHub repositories, Slack channels. Notion has no list: the
+   * pages are chosen on Notion's own consent screen.
+   */
+  async listResources(principal: Principal, credentialId: string, parent?: string): Promise<{ data: ResourceChoice[] }> {
+    const row = await this.prisma.connectorCredential.findFirst({
+      where: { id: credentialId, organizationId: principal.organizationId, sources: { none: {} } },
+    });
+    if (!row || !isOAuthSourceType(row.provider)) throw ApiError.notFound('Connection');
+    let secret: OAuthSecret;
+    try {
+      secret = JSON.parse(this.cipher.decrypt(row.encryptedSecret)) as OAuthSecret;
+    } catch {
+      throw ApiError.badRequest('That connection cannot be read; connect again');
+    }
+    if (secret.expires_at !== undefined && secret.expires_at < Date.now() / 1000) {
+      throw ApiError.badRequest('That connection has expired; connect again');
+    }
+    const get = async (url: string, headers: Record<string, string> = {}): Promise<unknown> => {
+      try {
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${secret.token}`, Accept: 'application/json', 'User-Agent': 'ingest-platform', ...headers },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          redirect: 'error',
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        return await res.json();
+      } catch {
+        throw new ApiError(HttpStatus.BAD_GATEWAY, 'provider_unavailable', 'The provider did not return the list; try again, or type it in');
+      }
+    };
+    const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 200) : '');
+    switch (row.provider) {
+      case 'google_drive': {
+        const folder = parent && /^[A-Za-z0-9_-]{1,100}$/.test(parent) ? parent : 'root';
+        const q = `mimeType='application/vnd.google-apps.folder' and '${folder}' in parents and trashed=false`;
+        const url = `https://www.googleapis.com/drive/v3/files?${new URLSearchParams({ q, fields: 'files(id,name)', orderBy: 'name', pageSize: '200' })}`;
+        const body = (await get(url)) as { files?: { id?: unknown; name?: unknown }[] };
+        return { data: (body.files ?? []).map((f) => ({ id: text(f.id), name: text(f.name) })).filter((f) => f.id) };
+      }
+      case 'github': {
+        const out: ResourceChoice[] = [];
+        for (let page = 1; page <= 3; page++) {
+          const repos = (await get(`https://api.github.com/user/repos?per_page=100&sort=updated&page=${page}`, { Accept: 'application/vnd.github+json' })) as { full_name?: unknown }[];
+          for (const r of repos) if (text(r.full_name)) out.push({ id: text(r.full_name), name: text(r.full_name) });
+          if (repos.length < 100) break;
+        }
+        return { data: out };
+      }
+      case 'slack': {
+        const url = `https://slack.com/api/conversations.list?${new URLSearchParams({ types: 'public_channel,private_channel', exclude_archived: 'true', limit: '200' })}`;
+        const body = (await get(url)) as { ok?: boolean; channels?: { id?: unknown; name?: unknown }[] };
+        if (body.ok !== true) throw new ApiError(HttpStatus.BAD_GATEWAY, 'provider_unavailable', 'Slack did not return the channel list; try again, or type it in');
+        return { data: (body.channels ?? []).map((c) => ({ id: text(c.id), name: `#${text(c.name)}` })).filter((c) => c.id) };
+      }
+      default:
+        return { data: [] };
+    }
   }
 
   /**
