@@ -7,6 +7,7 @@ import { describeJob } from '@/lib/source-management';
 import { jobTone, sourceHealth, statusLabel, timeAgo } from '@/lib/overview';
 import { QUOTA_LABELS, QUOTA_ORDER, describeLine, levelOf, percentUsed, type Quotas } from '@/lib/usage';
 import type { Tab } from '@/lib/permissions';
+import { EmptyState, Loading, Num, SpotCard } from './fx';
 
 interface Source {
   id: string;
@@ -75,7 +76,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
   }, [projectId, canUsage, canAudit, canMembers]);
 
   if (error) return <p className="bad" role="alert">{error}</p>;
-  if (!sources) return <p className="muted">Loading…</p>;
+  if (!sources) return <Loading />;
 
   const real = jobs.filter((j) => j.trigger !== 'TEST');
   const health = sourceHealth(sources, real);
@@ -85,34 +86,34 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
   return (
     <>
       <div className="kpis">
-        <div className="card kpi">
+        <SpotCard className="kpi">
           <small>Sources</small>
-          <b>{health.total}</b>
+          <b><Num value={health.total} /></b>
           <div className={health.attention > 0 ? 'warn' : 'ok'}>
             {health.attention > 0 ? `${health.attention} need attention` : health.syncing > 0 ? `${health.syncing} syncing` : 'All healthy'}
           </div>
-        </div>
+        </SpotCard>
         {metrics && (
-          <div className="card kpi">
+          <SpotCard className="kpi">
             <small>Documents indexed</small>
-            <b>{(metrics.documents_indexed ?? 0).toLocaleString('en-US')}</b>
+            <b><Num value={metrics.documents_indexed ?? 0} /></b>
             <div className="muted">In this project this month</div>
-          </div>
+          </SpotCard>
         )}
         {metrics && (
-          <div className="card kpi">
+          <SpotCard className="kpi">
             <small>Searches</small>
-            <b>{(metrics.searches ?? 0).toLocaleString('en-US')}</b>
+            <b><Num value={metrics.searches ?? 0} /></b>
             <div className={quotas && levelOf(quotas.searches_per_month) !== 'ok' && levelOf(quotas.searches_per_month) !== 'unlimited' ? 'warn' : 'muted'}>
               {quotas ? `${describeLine(quotas.searches_per_month)} this month` : 'This month'}
             </div>
-          </div>
+          </SpotCard>
         )}
-        <div className="card kpi">
+        <SpotCard className="kpi">
           <small>Failed jobs</small>
-          <b>{failed}</b>
+          <b><Num value={failed} /></b>
           <div className={failed > 0 ? 'bad' : 'ok'}>{failed > 0 ? `Among the last ${real.length} jobs` : 'No recent failures'}</div>
-        </div>
+        </SpotCard>
       </div>
 
       <div className="grid2">
@@ -122,9 +123,9 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
             <button className="link" onClick={() => onOpen('sources')}>Manage sources</button>
           </h3>
           {health.total === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>
-              No sources yet. <button className="link" onClick={() => onOpen('sources')}>Connect your first source</button> to start indexing.
-            </p>
+            <EmptyState title="No sources yet">
+              <button className="link" onClick={() => onOpen('sources')}>Connect your first source</button> to start indexing.
+            </EmptyState>
           ) : (
             <>
               <div className="stack" role="img" aria-label={`${health.healthy} healthy, ${health.syncing} syncing, ${health.attention} need attention, ${health.paused} paused`}>
@@ -162,7 +163,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
           {!canUsage ? (
             <p className="muted" style={{ margin: 0 }}>Limits are visible to people with usage access.</p>
           ) : !quotas ? (
-            <p className="muted" style={{ margin: 0 }}>Loading…</p>
+            <Loading />
           ) : (
             QUOTA_ORDER.map((kind) => {
               const line = quotas[kind];
@@ -190,7 +191,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
         <div className="card">
           <h3>Recent ingestion jobs</h3>
           {real.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>Nothing has run yet.</p>
+            <EmptyState title="Nothing has run yet">Jobs show up here as soon as a source syncs.</EmptyState>
           ) : (
             <div className="tw">
               <table>
@@ -217,9 +218,9 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
           {!canAudit ? (
             <p className="muted" style={{ margin: 0 }}>The activity log is visible to admins.</p>
           ) : audit === null ? (
-            <p className="muted" style={{ margin: 0 }}>Loading…</p>
+            <Loading />
           ) : audit.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>Nothing yet.</p>
+            <EmptyState title="No activity yet">Changes to sources, keys and members appear here.</EmptyState>
           ) : (
             <ul className="feed">
               {audit.map((a) => (

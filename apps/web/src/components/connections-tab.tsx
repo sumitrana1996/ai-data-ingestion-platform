@@ -12,6 +12,7 @@ import { buildCredential, credentialFields, credentialReady, describeSchedule } 
 import { AppSourceForm } from './app-source-form';
 import { RestSourceForm } from './rest-source-form';
 import { S3SourceForm } from './s3-source-form';
+import { EmptyState, Loading, Num, SpotCard } from './fx';
 
 type View = 'accounts' | 'add' | 'manual';
 type Run = (fn: () => Promise<unknown>) => Promise<void>;
@@ -81,7 +82,7 @@ export function ConnectionsTab({ projectId, me, onOpen }: { projectId: string; m
     window.location.assign(authorize_url);
   }
 
-  if (!sources) return <p className="muted">Loading…</p>;
+  if (!sources) return <Loading />;
   const counts = healthCounts(sources, active);
   const needReconnect = sources.filter((s) => healthOf(s, active) === 'reconnect');
   const manual = sources.filter(isManual);
@@ -104,10 +105,10 @@ export function ConnectionsTab({ projectId, me, onOpen }: { projectId: string; m
       {view === 'accounts' && (
         <>
           <div className="kpis">
-            <div className="card kpi"><b className="ok">{counts.ok}</b><small>Healthy</small></div>
-            <div className="card kpi"><b className={counts.reconnect ? 'bad' : ''}>{counts.reconnect}</b><small>Need reconnect</small></div>
-            <div className="card kpi"><b>{counts.syncing}</b><small>Syncing now</small></div>
-            <div className="card kpi"><b>{counts.paused}</b><small>Paused</small></div>
+            <SpotCard className="kpi"><b className="ok"><Num value={counts.ok} /></b><small>Healthy</small></SpotCard>
+            <SpotCard className="kpi"><b className={counts.reconnect ? 'bad' : ''}><Num value={counts.reconnect} /></b><small>Need reconnect</small></SpotCard>
+            <SpotCard className="kpi"><b><Num value={counts.syncing} /></b><small>Syncing now</small></SpotCard>
+            <SpotCard className="kpi"><b><Num value={counts.paused} /></b><small>Paused</small></SpotCard>
           </div>
           {canWrite && needReconnect.map((s) => (
             <div className="card banner" key={s.id} role="alert">
@@ -116,7 +117,7 @@ export function ConnectionsTab({ projectId, me, onOpen }: { projectId: string; m
             </div>
           ))}
           {sources.length === 0 ? (
-            <div className="card"><p className="muted">Nothing connected yet. Use “Add connector” to link an account in one click.</p></div>
+            <div className="card"><EmptyState title="Nothing connected yet">Use “Add connector” to link an account in one click.</EmptyState></div>
           ) : (
             <div className="card tw">
               <table>
