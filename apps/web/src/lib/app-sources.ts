@@ -117,8 +117,10 @@ export function splitList(text: string | undefined): string[] {
 
 export function driveFolderId(input: string): string {
   const text = input.trim();
-  const match = /\/folders\/([A-Za-z0-9_-]+)/.exec(text);
-  return match?.[1] ?? text;
+  const match = /\/folders\/([A-Za-z0-9_-]+)/.exec(text) ?? /[?&]id=([A-Za-z0-9_-]+)/.exec(text);
+  if (match) return match[1]!;
+  // Any other Drive address (home, My Drive, shared with me) means the whole drive.
+  return /^https?:\/\/(drive|docs)\.google\.com\//i.test(text) ? 'root' : text;
 }
 
 export function parseServiceAccount(text: string): { client_email: string; private_key: string } | null {

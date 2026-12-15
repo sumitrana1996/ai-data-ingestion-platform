@@ -36,6 +36,13 @@ describe('app sources', () => {
     expect(isReady(byType('google_drive'), { ...values, key: 'not json' })).toBe(false);
     expect(byType('google_drive').check?.({ ...values, key: '{"a":1}' })).toMatch(/service account/);
   });
+  it('treats Drive home links as the whole drive and reads ids from ?id= links', () => {
+    expect(driveFolderId('https://drive.google.com/drive/home')).toBe('root');
+    expect(driveFolderId('https://drive.google.com/drive/u/0/my-drive')).toBe('root');
+    expect(driveFolderId('https://drive.google.com/open?id=AbC_123')).toBe('AbC_123');
+    expect(driveFolderId('')).toBe('');
+  });
+
   it('parses folder ids and key files defensively', () => {
     expect(driveFolderId(' 1AbCdEf ')).toBe('1AbCdEf');
     expect(driveFolderId('https://drive.google.com/drive/u/0/folders/XYZ_123')).toBe('XYZ_123');
