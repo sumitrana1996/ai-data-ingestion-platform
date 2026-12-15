@@ -215,7 +215,8 @@ describe('sources, documents and jobs', () => {
     await http.get(`/v1/sources/${t.secret.id}`).set('Authorization', t.bob).expect(404);
     await http.get(`/v1/sources/${t.secret.id}`).set('Authorization', t.apiKey).expect(404);
     await http.get(`/v1/sources/${t.secret.id}`).set('Authorization', t.alice).expect(200);
-    await http.post(`/v1/sources/${t.secret.id}/sync`).set('Authorization', t.bob).expect(404);
+    // Members cannot start syncs at all since the member view change (403 before any source lookup).
+    await http.post(`/v1/sources/${t.secret.id}/sync`).set('Authorization', t.bob).expect(403);
   });
 
   it('hides the documents of a restricted source', async () => {
