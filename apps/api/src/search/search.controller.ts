@@ -11,6 +11,9 @@ import { parse } from '../common/validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
 import { SearchService } from './search.service.js';
+import { Inject } from '@nestjs/common';
+import { CHAT_PROVIDER, type ChatProvider } from '../memory/chat-provider.js';
+import { ANSWER_SYSTEM, buildAnswerPrompt, citedNumbers } from './answer.js';
 
 const body = z.object({
   query: z.string().trim().min(1).max(2000),
@@ -24,6 +27,12 @@ const body = z.object({
     .optional(),
 });
 
+const chatBody = z.object({
+  query: z.string().trim().min(1).max(2000),
+  project_id: uuid.optional(),
+  history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) })).max(6).default([]),
+});
+
 @Controller('v1/search')
 export class SearchController {
   constructor(
@@ -31,6 +40,7 @@ export class SearchController {
     private readonly search: SearchService,
     private readonly prisma: PrismaService,
     private readonly quotas: QuotaService,
+    @Inject(CHAT_PROVIDER) private readonly chat: ChatProvider | null,
   ) {}
 
   @RateLimit(120)
@@ -59,5 +69,45 @@ export class SearchController {
       },
     });
     return { request_id: getRequestId(req), results };
+  }
+
+  /**
+   * Chat search: runs hybrid search over the whole project (no source choice) and, when a chat model is
+   * configured, writes an answer that cites the passages. Without one it returns just the passages.
+   */
+  @RateLimit(60)
+  @Post('chat')
+  @HttpCode(200)
+  @RequireScope('search:query')
+  async chatSearch(@CurrentPrincipal() principal: Principal, @Body() raw: unknown, @Req() req: Request) {
+    const input = parse(chatBody, raw);
+    const project = await this.access.resolve(principal, input.project_id);
+    await this.quotas.assert(project.organizationId, 'searches_per_month');
+    const hits = await this.search.search({ organizationId: project.organizationId, projectId: project.id, query: input.query, topK: 6 });
+    let answer: string | null = null;
+    if (this.chat && hits.length > 0) {
+      try {
+        answer = await this.chat.complete(ANSWER_SYSTEM, buildAnswerPrompt(input.query, hits, input.history));
+      } catch {
+        answer = null; // fall back to showing the passages
+      }
+    }
+    const cited = answer ? citedNumbers(answer, hits.length) : [];
+    await this.prisma.usageRecord.create({
+      data: {
+        organizationId: project.organizationId,
+        projectId: project.id,
+        metric: 'searches',
+        quantity: 1n,
+        idempotencyKey: `search:${getRequestId(req)}`,
+      },
+    });
+    return {
+      request_id: getRequestId(req),
+      mode: answer ? 'answer' : 'passages',
+      answer,
+      cited,
+      results: hits,
+    };
   }
 }

@@ -215,3 +215,21 @@ describe('search operations', () => {
     }
   });
 });
+
+describe('chat search', () => {
+  it('searches the whole project and returns passages when no chat model is configured', async () => {
+    const t = await tenant();
+    await seedDocument(app, { projectId: t.project.id, sourceId: t.source.id, key: 'hr/refunds.pdf', title: 'Refund policy', texts: ['Customers may request a refund within 30 days of purchase.'] });
+    const res = await http.post('/v1/search/chat').set('Authorization', t.apiKey).send({ query: 'refund within 30 days' }).expect(200);
+    expect(res.body).toMatchObject({ mode: 'passages', answer: null, cited: [] });
+    expect(res.body.results[0].source.title).toBe('Refund policy');
+  });
+
+  it('does not return another organization\'s documents', async () => {
+    const a = await tenant();
+    const b = await tenant();
+    await seedDocument(app, { projectId: a.project.id, sourceId: a.source.id, key: 'x.txt', texts: ['The quokka secret phrase is violet.'] });
+    const res = await http.post('/v1/search/chat').set('Authorization', b.apiKey).send({ query: 'quokka secret phrase' }).expect(200);
+    expect(res.body.results).toEqual([]);
+  });
+});

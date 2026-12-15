@@ -1,120 +1,113 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { api, post } from '@/lib/api';
-import {
-  buildSearchRequest, citationLabel, curlSnippet, formatScore, highlightParts, resultsAsJson, type SearchResult,
-} from '@/lib/search-playground';
-
-const API_HOST = 'https://YOUR_API_HOST';
-
-interface SourceOption {
-  id: string;
-  name: string;
-  type: string;
-}
+import { useEffect, useRef, useState } from 'react';
+import { post } from '@/lib/api';
+import { answerParts, historyFor, SUGGESTIONS, topPassages, type ChatMessage, type ChatResponse } from '@/lib/chat-search';
+import { citationLabel, highlightParts, type SearchResult } from '@/lib/search-playground';
+import PromptBar from './react-bits/PromptBar';
+import ThoughtLine from './react-bits/ThoughtLine';
+import './search-chat.css';
 
 export function SearchTab({ projectId }: { projectId: string }) {
-  const [query, setQuery] = useState('');
-  const [topK, setTopK] = useState(8);
-  const [sources, setSources] = useState<SourceOption[]>([]);
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [results, setResults] = useState<SearchResult[] | null>(null);
-  const [asked, setAsked] = useState('');
-  const [ms, setMs] = useState<number | null>(null);
-  const [error, setError] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
-  const [showApi, setShowApi] = useState(false);
-  const [copied, setCopied] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const next = useRef(1);
+  const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    api<{ data: SourceOption[] }>(`/v1/sources?project_id=${projectId}`).then((r) => setSources(r.data), () => undefined);
-  }, [projectId]);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    end.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'end' });
+  }, [messages, busy]);
 
-  const request = buildSearchRequest(projectId, { query, topK, sourceIds: chosen });
-  const names = Object.fromEntries(sources.map((s) => [s.id, s.name]));
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function ask(text: string) {
+    const q = text.trim();
+    if (!q || busy) return;
+    const history = historyFor(messages);
+    setMessages((cur) => [...cur, { id: next.current++, role: 'user', text: q }]);
     setBusy(true);
-    setError('');
-    const started = performance.now();
     try {
-      const res = await post<{ results: SearchResult[] }>('/v1/search', request);
-      setMs(Math.round(performance.now() - started));
-      setResults(res.results);
-      setAsked(request.query);
+      const res = await post<ChatResponse>('/v1/search/chat', { query: q, project_id: projectId, history });
+      setMessages((cur) => [...cur, { id: next.current++, role: 'assistant', text: res.answer, mode: res.mode, results: res.results, cited: res.cited }]);
     } catch (err) {
-      setError((err as Error).message);
+      setMessages((cur) => [...cur, { id: next.current++, role: 'error', text: (err as Error).message }]);
     } finally {
       setBusy(false);
     }
   }
 
-  async function copy(label: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(label);
-      setTimeout(() => setCopied(''), 1500);
-    } catch {
-      setError('Could not copy to the clipboard');
-    }
-  }
-
-  const toggle = (id: string) => setChosen((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const toggle = (key: string) => setOpen((cur) => (cur === key ? null : key));
 
   return (
-    <>
-      <form className="card" onSubmit={submit}>
-        <div className="row">
-          <input style={{ flex: 1 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask a question about your documents" aria-label="Search query" />
-          <label className="muted" htmlFor="topk">Results</label>
-          <select id="topk" value={topK} onChange={(e) => setTopK(Number(e.target.value))}>
-            {[3, 5, 8, 12, 20].map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-          <button className="primary" disabled={busy || !query.trim()}>Search</button>
-        </div>
-        {sources.length > 1 && (
-          <div className="row" style={{ marginTop: 8 }} role="group" aria-label="Limit to sources">
-            <span className="muted">Only search in:</span>
-            {sources.map((s) => (
-              <label key={s.id}>
-                <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => toggle(s.id)} /> {s.name} <span className="muted">({s.type})</span>
-              </label>
-            ))}
-            {chosen.length === 0 && <span className="muted">all sources</span>}
+    <div className="chat">
+      <div className="chat-log" role="log" aria-live="polite" aria-label="Conversation">
+        {messages.length === 0 && !busy && (
+          <div className="chat-empty">
+            <div className="empty-mark" aria-hidden="true" />
+            <h2>Ask your data anything</h2>
+            <p className="muted">Questions search everything you have ingested in this project. No need to pick a source.</p>
+            <div className="chat-suggest">
+              {SUGGESTIONS.map((s) => <button key={s} type="button" onClick={() => void ask(s)}>{s}</button>)}
+            </div>
           </div>
         )}
-      </form>
-      {error && <p className="bad" role="alert">{error}</p>}
-      {results && (
-        <div className="card">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <span className="muted" role="status">{results.length} passage{results.length === 1 ? '' : 's'}{ms !== null && ` in ${ms} ms`}</span>
-            <span>
-              <button className="link" onClick={() => setShowApi(!showApi)}>{showApi ? 'Hide' : 'Show'} API request</button>
-              {results.length > 0 && <>{' · '}<button className="link" onClick={() => void copy('json', resultsAsJson(results))}>{copied === 'json' ? 'Copied' : 'Copy results as JSON'}</button></>}
-            </span>
-          </div>
-          {showApi && (
-            <div style={{ marginTop: 8 }}>
-              <pre style={{ overflowX: 'auto' }}>{curlSnippet(API_HOST, request)}</pre>
-              <button className="link" onClick={() => void copy('curl', curlSnippet(API_HOST, request))}>{copied === 'curl' ? 'Copied' : 'Copy'}</button>
-              <span className="muted"> Create a key under API keys and use it in place of YOUR_API_KEY.</span>
+        {messages.map((m) => {
+          if (m.role === 'user') return <div key={m.id} className="chat-row me"><div className="bubble user">{m.text}</div></div>;
+          if (m.role === 'error') return <div key={m.id} className="chat-row"><div className="bubble bad" role="alert">{m.text}</div></div>;
+          const question = [...messages].reverse().find((x) => x.role === 'user' && x.id < m.id);
+          const q = question && question.role === 'user' ? question.text : '';
+          return (
+            <div key={m.id} className="chat-row">
+              <div className="bubble ai">
+                {m.results.length === 0 ? (
+                  <p>I could not find anything about that in your data yet. Try different words, or add more sources.</p>
+                ) : m.text ? (
+                  <p>{answerParts(m.text, m.results.length).map((p, i) => p.kind === 'text'
+                    ? <span key={i}>{p.text}</span>
+                    : <button key={i} type="button" className="cite" aria-label={`Show source ${p.n}`} onClick={() => toggle(`${m.id}:${p.n}`)}>{p.n}</button>)}</p>
+                ) : (
+                  <>
+                    <p className="muted">No written answer is configured on this server, so here are the best matching passages.</p>
+                    {topPassages(m.results).map(({ n, result }) => <Passage key={n} n={n} result={result} query={q} />)}
+                  </>
+                )}
+                {m.text && m.results.length > 0 && (
+                  <div className="chips" aria-label="Sources">
+                    {(m.cited.length ? m.cited : m.results.map((_, i) => i + 1).slice(0, 3)).map((n) => {
+                      const r = m.results[n - 1];
+                      if (!r) return null;
+                      const key = `${m.id}:${n}`;
+                      return <button key={n} type="button" className="chip" aria-expanded={open === key} onClick={() => toggle(key)}>[{n}] {r.source.title ?? r.source.external_id}</button>;
+                    })}
+                  </div>
+                )}
+                {m.results.map((r, i) => open === `${m.id}:${i + 1}` && m.text ? <Passage key={r.chunk_id} n={i + 1} result={r} query={q} /> : null)}
+              </div>
             </div>
-          )}
-          {results.length === 0 && <p className="muted">No matching passages.</p>}
-          {results.map((r, i) => (
-            <div className="result" key={r.chunk_id}>
-              <strong>[{i + 1}]</strong> <span>{citationLabel(r, names)}</span>
-              <span className="muted"> · score {formatScore(r.score)}</span>
-              <p>
-                {highlightParts(r.content, asked).map((part, j) => (part.match ? <mark key={j}>{part.text}</mark> : <span key={j}>{part.text}</span>))}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
+          );
+        })}
+        {busy && <div className="chat-row"><div className="bubble ai" role="status"><ThoughtLine label="Searching your documents…" fontSize={14} collapsible={false} showTimer={false} steps={['Reading your question', 'Searching every source in this project', 'Ranking the best passages']} /></div></div>}
+        <div ref={end} />
+      </div>
+      <div className="chat-input">
+        <PromptBar
+          placeholder="Ask a question about your documents"
+          sources={[]} commands={[]} models={[]} efforts={[]}
+          busy={busy}
+          onSend={(text) => void ask(text)}
+          width={820}
+          background="var(--card)" color="var(--fg)" menuBackground="var(--card)" sparkColor="var(--accent)"
+        />
+      </div>
+    </div>
+  );
+}
+
+function Passage({ n, result, query }: { n: number; result: SearchResult; query: string }) {
+  return (
+    <div className="passage">
+      <strong>[{n}]</strong> <span className="muted">{citationLabel(result, {})}</span>
+      <p>{highlightParts(result.content, query).map((part, j) => (part.match ? <mark key={j}>{part.text}</mark> : <span key={j}>{part.text}</span>))}</p>
+    </div>
   );
 }
