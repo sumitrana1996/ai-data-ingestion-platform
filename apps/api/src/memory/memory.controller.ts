@@ -10,6 +10,7 @@ import { parse } from '../common/validation.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
+import { MemoryHygieneService, resolveBody } from './memory-hygiene.service.js';
 import { MemoryOpsService } from './memory-ops.service.js';
 import { MemoryService, type ImportRecord, type MemoryCtx } from './memory.service.js';
 
@@ -48,6 +49,7 @@ const draftBody = z.object({
   tags: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9:_./-]{0,49}$/)).max(5).default([]),
 });
 const commitBody = z.object({ facts: z.array(z.unknown()).min(1).max(300) });
+const hygieneQuery = z.object({ stale_days: z.coerce.number().int().min(7).max(3650).default(180) });
 const importBody = z.object({ ndjson: z.string().min(1).max(5_000_000) });
 
 /** Dashboard and API access to a project's memory bank, agents, access log and operations. */
@@ -58,6 +60,7 @@ export class MemoryController {
     private readonly access: ProjectAccess,
     private readonly memory: MemoryService,
     private readonly ops: MemoryOpsService,
+    private readonly hygiene: MemoryHygieneService,
     private readonly audit: AuditService,
   ) {}
 
@@ -106,6 +109,23 @@ export class MemoryController {
   @RequireScope('memory:write')
   async forget(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string, @Param('memoryId') memoryId: string) {
     return this.memory.forget({ memory_id: parse(uuid, memoryId) }, await this.ctx(principal, projectId));
+  }
+
+  /** Duplicate, contradicting and stale facts for a person to review. Reads only. */
+  @Get('hygiene')
+  @RequireScope('memory:read')
+  async hygieneReport(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string, @Query() query: unknown) {
+    const c = await this.ctx(principal, projectId);
+    return this.hygiene.report(c, parse(hygieneQuery, query).stale_days);
+  }
+
+  /** Applies a review decision: keep one fact, merge two into one, or keep both as they are. */
+  @Post('hygiene/resolve')
+  @HttpCode(200)
+  @RequireScope('memory:write')
+  async hygieneResolve(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string, @Body() body: unknown) {
+    const c = await this.ctx(principal, projectId);
+    return this.hygiene.resolve(parse(resolveBody, body), c);
   }
 
   @Get('map')
