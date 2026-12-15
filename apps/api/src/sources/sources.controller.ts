@@ -162,7 +162,7 @@ const createBody = z.discriminatedUnion('type', [
       /** For GitHub Enterprise Server, for example https://github.example.com/api/v3. */
       api_url: z.string().url().max(500).optional(),
       max_items: z.number().int().min(1).max(100_000).optional(),
-    }),
+    }).refine((c) => c.repos.length > 0 || c.all_repos === true, { message: 'Name at least one repository, or set all_repos', path: ['repos'] }),
     /** A personal access token with read access to the repositories. */
     credential: z.object({ token: z.string().min(10).max(500) }).optional(),
     /** Instead of `credential`: a connection made with the Connect button (POST /v1/oauth/complete). */
