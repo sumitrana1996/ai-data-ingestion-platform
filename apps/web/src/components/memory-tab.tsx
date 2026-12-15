@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { type Me, can } from '@/lib/permissions';
+import { MemoryHygiene } from './memory-hygiene';
 
 interface Fact {
   id: string;
@@ -63,6 +64,8 @@ export function MemoryTab({ projectId, me }: { projectId: string; me: Me | null 
   }
 
   return (
+    <>
+    <MemoryHygiene projectId={projectId} me={me} onChanged={() => void load()} />
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Memory bank</h3>
       <p className="muted">
@@ -79,7 +82,7 @@ export function MemoryTab({ projectId, me }: { projectId: string; me: Me | null 
       </div>
       {error && <p className="bad" role="alert">{error}</p>}
       {facts.length === 0 && !loading ? (
-        <p className="muted">No facts here yet. Connect an agent under Connect agents, then ask it to remember something.</p>
+        <p className="muted">No facts here yet. Facts appear here when an AI tool connected by an admin saves them.</p>
       ) : (
         <table>
           <thead><tr><th>Fact</th><th>Context</th><th>Tags</th><th>Saved</th><th /></tr></thead>
@@ -103,5 +106,6 @@ export function MemoryTab({ projectId, me }: { projectId: string; me: Me | null 
       )}
       {next && <button className="link" disabled={loading} onClick={() => void load(next)}>Load more</button>}
     </div>
+    </>
   );
 }

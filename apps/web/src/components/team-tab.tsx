@@ -22,7 +22,7 @@ export function TeamTab() {
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Team</h3>
       <p className="muted">
-        Invite people, change roles and remove members from the organization menu at the top of the page (Manage). Admins can change everything; members can search, run syncs and read sources.
+        Invite people, change roles and remove members from the organization menu at the top of the page (Manage). Admins can change everything; members can search, read memory and see which sources exist and how healthy they are.
         People appear here after their first sign-in.
       </p>
       {error && <p className="bad" role="alert">{error}</p>}

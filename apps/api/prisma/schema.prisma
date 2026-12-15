@@ -556,3 +556,17 @@ model MemoryBackup {
   @@index([projectId, createdAt])
   @@map("memory_backups")
 }
+
+/// A pair of facts a person reviewed and chose to keep as they are, so hygiene stops suggesting it.
+model MemoryHygieneDismissal {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  /// The two fact ids, sorted and joined with ":".
+  pairKey        String   @map("pair_key")
+  dismissedBy    String   @map("dismissed_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([projectId, pairKey])
+  @@map("memory_hygiene_dismissals")
+}

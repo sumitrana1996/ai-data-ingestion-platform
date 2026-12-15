@@ -194,8 +194,11 @@ export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null
               ) : (
                 <tr key={s.id}>
                   <td>{s.name}<div className="muted">{s.type}</div></td>
-                  <td>{s.status !== 'ACTIVE' && <span className="badge bad">{s.status}</span>}</td>
-                  <td><button className="link" disabled={busy || s.status === 'PAUSED'} onClick={() => void syncNow(s.id)}>Sync now</button></td>
+                  <td>
+                    <span className={`badge ${s.status === 'ACTIVE' ? 'ok' : 'bad'}`}>{s.status === 'ACTIVE' ? 'Healthy' : s.status}</span>
+                    {s.status_reason && <div className="muted">{s.status_reason}</div>}
+                  </td>
+                  <td />
                 </tr>
               )
             ))}
