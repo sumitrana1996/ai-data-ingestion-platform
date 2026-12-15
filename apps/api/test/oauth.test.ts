@@ -128,7 +128,7 @@ describe('oauth connect', () => {
     providerReplies({ access_token: 'ya29.access', refresh_token: 'r', expires_in: 3600, id_token: idToken('ana@acme.com') });
     const done = (await http.post('/v1/oauth/complete').set('Authorization', admin).send({ code: 'c', state }).expect(201)).body;
 
-    const listed = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ files: [{ id: 'f1', name: 'Handbook' }] }), { status: 200 }));
+    const listed = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ files: [{ id: 'f1', name: 'Handbook' }] }), { status: 200 }));
     listed.mockClear();
     const res = await http.get(`/v1/oauth/credentials/${done.credential_id}/resources?parent=abc_DEF`).set('Authorization', admin).expect(200);
     expect(res.body.data).toEqual([{ id: 'f1', name: 'Handbook' }]);
