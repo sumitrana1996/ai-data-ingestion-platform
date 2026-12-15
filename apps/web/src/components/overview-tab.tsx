@@ -51,6 +51,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
   const canUsage = can(me, 'usage:read');
   const canAudit = can(me, 'audit:read');
   const canMembers = can(me, 'members:read');
+  const isAdmin = can(me, 'sources:write');
 
   useEffect(() => {
     const q = `?project_id=${encodeURIComponent(projectId)}`;
@@ -120,11 +121,11 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
         <div className="card">
           <h3>
             Ingestion status
-            <button className="link" onClick={() => onOpen('sources')}>Manage sources</button>
+            <button className="link" onClick={() => onOpen('sources')}>{isAdmin ? 'Manage sources' : 'View sources'}</button>
           </h3>
           {health.total === 0 ? (
             <EmptyState title="No sources yet">
-              <button className="link" onClick={() => onOpen('sources')}>Add a file or database</button>, <button className="link" onClick={() => onOpen('connections')}>connect an app</button>, or <button className="link" onClick={() => onOpen('connect')}>connect an AI tool</button> to get started.
+              {!isAdmin ? 'Ask an admin to connect one.' : <><button className="link" onClick={() => onOpen('sources')}>Add a file or database</button>, <button className="link" onClick={() => onOpen('connections')}>connect an app</button>, or <button className="link" onClick={() => onOpen('connect')}>connect an AI tool</button> to get started.</>}
             </EmptyState>
           ) : (
             <>

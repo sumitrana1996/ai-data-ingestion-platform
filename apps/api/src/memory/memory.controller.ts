@@ -196,8 +196,9 @@ export class MemoryController {
     return { results, created: results.filter((r) => r.status === 'created').length };
   }
 
+  /** Which agent asked what: an admin view, since queries can reveal what teammates are working on. */
   @Get('access-log')
-  @RequireScope('memory:read')
+  @RequireScope('keys:write')
   async accessLog(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string, @Query() query: unknown) {
     const c = await this.ctx(principal, projectId);
     const q = parse(logQuery, query);
@@ -226,7 +227,7 @@ export class MemoryController {
   }
 
   @Get('agents')
-  @RequireScope('memory:read')
+  @RequireScope('keys:write')
   async agents(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string) {
     const c = await this.ctx(principal, projectId);
     const agents = await this.prisma.agent.findMany({
