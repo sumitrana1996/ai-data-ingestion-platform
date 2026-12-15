@@ -144,3 +144,4 @@ code { font-family:ui-monospace, monospace; font-size:12.5px; word-break:break-a
 .rm-actions { justify-content:flex-end; flex-wrap:wrap; }
 .rm-actions .danger { background:var(--bad); border-color:var(--bad); color:#fff; }
 @media (prefers-reduced-motion: no-preference) { .rm-dialog[open] { animation:rm-in .14s ease-out; } @keyframes rm-in { from { opacity:0; transform:translateY(6px); } } }
+a.btn { display:inline-block; padding:7px 16px; border-radius:7px; background:var(--accent); color:var(--onaccent); font-weight:600; text-decoration:none; }

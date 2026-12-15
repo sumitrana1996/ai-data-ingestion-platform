@@ -1,9 +1,13 @@
 import { SignIn } from '@clerk/nextjs';
+import { PRODUCT_NAME } from '@/lib/brand';
 
 export default function Page() {
   return (
     <div className="center">
-      <SignIn />
+      <div>
+        <h1 style={{ fontSize: 22, textAlign: 'center', margin: '0 0 16px' }}>{PRODUCT_NAME}</h1>
+        <SignIn />
+      </div>
     </div>
   );
 }
