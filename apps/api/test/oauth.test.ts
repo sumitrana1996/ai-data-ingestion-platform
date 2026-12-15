@@ -120,6 +120,56 @@ describe('oauth connect', () => {
     await make(admin, { project_id: project.id, oauth_credential_id: done.credential_id }).expect(201);
   });
 
+  it('lists what a fresh connection can reach, one Drive level at a time, and refuses anyone else', async () => {
+    const admin = session(unique('user'), unique('org'));
+    const other = session(unique('user'), unique('org'));
+    const project = (await http.post('/v1/projects').set('Authorization', admin).send({ name: 'P' }).expect(201)).body;
+    const { state } = await startFlow(admin, 'google_drive');
+    providerReplies({ access_token: 'ya29.access', refresh_token: 'r', expires_in: 3600, id_token: idToken('ana@acme.com') });
+    const done = (await http.post('/v1/oauth/complete').set('Authorization', admin).send({ code: 'c', state }).expect(201)).body;
+
+    const listed = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ files: [{ id: 'f1', name: 'Handbook' }] }), { status: 200 }));
+    listed.mockClear();
+    const res = await http.get(`/v1/oauth/credentials/${done.credential_id}/resources?parent=abc_DEF`).set('Authorization', admin).expect(200);
+    expect(res.body.data).toEqual([{ id: 'f1', name: 'Handbook' }]);
+    const url = new URL(String(listed.mock.calls[0]![0]));
+    expect(url.searchParams.get('q')).toContain("'abc_DEF' in parents");
+    expect((listed.mock.calls[0]![1]!.headers as Record<string, string>)['Authorization']).toBe('Bearer ya29.access');
+
+    // A parent that is not an id cannot inject into the Drive query.
+    await http.get(`/v1/oauth/credentials/${done.credential_id}/resources?parent=${encodeURIComponent("x' or '1'='1")}`).set('Authorization', admin).expect(200);
+    expect(new URL(String(listed.mock.calls[1]![0])).searchParams.get('q')).toContain("'root' in parents");
+
+    await http.get(`/v1/oauth/credentials/${done.credential_id}/resources`).set('Authorization', other).expect(404);
+    await http.get(`/v1/oauth/credentials/${done.credential_id}/resources`).set('Authorization', 'Bearer nope').expect(401);
+
+    // Once a source uses the connection it can no longer be browsed.
+    await http
+      .post('/v1/sources')
+      .set('Authorization', admin)
+      .send({ type: 'google_drive', project_id: project.id, name: 'Handbook', config: { folder_id: 'folder12345' }, oauth_credential_id: done.credential_id })
+      .expect(201);
+    await http.get(`/v1/oauth/credentials/${done.credential_id}/resources`).set('Authorization', admin).expect(404);
+  });
+
+  it('lists Slack channels and has nothing to list for Notion', async () => {
+    const admin = session(unique('user'), unique('org'));
+    let { state } = await startFlow(admin, 'slack');
+    providerReplies({ ok: true, access_token: 'xoxb-1', team: { name: 'Acme' } });
+    const slack = (await http.post('/v1/oauth/complete').set('Authorization', admin).send({ code: 'c', state }).expect(201)).body;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ ok: true, channels: [{ id: 'C1', name: 'general' }] }), { status: 200 }));
+    const res = await http.get(`/v1/oauth/credentials/${slack.credential_id}/resources`).set('Authorization', admin).expect(200);
+    expect(res.body.data).toEqual([{ id: 'C1', name: '#general' }]);
+    // Other tests count unused Slack connections, so do not leave this one behind.
+    await app.get(PrismaService).connectorCredential.delete({ where: { id: slack.credential_id } });
+
+    ({ state } = await startFlow(admin, 'notion'));
+    providerReplies({ access_token: 'secret_abc', workspace_name: 'Acme HQ' });
+    const notion = (await http.post('/v1/oauth/complete').set('Authorization', admin).send({ code: 'c', state }).expect(201)).body;
+    const none = await http.get(`/v1/oauth/credentials/${notion.credential_id}/resources`).set('Authorization', admin).expect(200);
+    expect(none.body.data).toEqual([]);
+  });
+
   it('only the user who started the flow can finish it, and states expire or cannot be forged', async () => {
     const orgId = unique('org');
     const ana = session(unique('ana'), orgId);

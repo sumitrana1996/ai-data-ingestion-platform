@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { CurrentPrincipal, RequireScope, UserOnly } from '../auth/decorators.js';
@@ -7,6 +7,7 @@ import { RateLimit } from '../common/rate-limit.js';
 import { parse } from '../common/validation.js';
 import { OAuthService } from './oauth.service.js';
 
+const resourcesQuery = z.object({ parent: z.string().max(100).optional() });
 const completeBody = z.object({ code: z.string().min(1).max(2000), state: z.string().min(1).max(4000) });
 
 /**
@@ -25,6 +26,15 @@ export class OAuthController {
   @RequireScope('sources:read')
   providers() {
     return { data: this.oauth.list() };
+  }
+
+  /** What a connection that no source uses yet can reach, for the "choose what to index" step. */
+  @Get('credentials/:id/resources')
+  @UserOnly()
+  @RateLimit(60)
+  @RequireScope('sources:write')
+  resources(@CurrentPrincipal() principal: Principal, @Param('id') id: string, @Query() query: unknown) {
+    return this.oauth.listResources(principal, parse(z.string().uuid(), id), parse(resourcesQuery, query).parent);
   }
 
   /** Returns the provider's consent screen address for the browser to open. */
