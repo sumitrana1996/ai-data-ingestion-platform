@@ -79,7 +79,7 @@ export function MemoryTab({ projectId, me }: { projectId: string; me: Me | null 
       </div>
       {error && <p className="bad" role="alert">{error}</p>}
       {facts.length === 0 && !loading ? (
-        <p className="muted">No facts here yet. Connect an agent under Connect agents, then ask it to remember something.</p>
+        <p className="muted">No facts here yet. Facts appear here when an AI tool connected by an admin saves them.</p>
       ) : (
         <table>
           <thead><tr><th>Fact</th><th>Context</th><th>Tags</th><th>Saved</th><th /></tr></thead>

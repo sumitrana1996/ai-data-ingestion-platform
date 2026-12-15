@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { can, describeAction, describeActor, navSections, visibleTabs } from './permissions';
 
-const admin = { scopes: ['search:query', 'memory:read', 'memory:write', 'keys:write', 'usage:read', 'members:read', 'audit:read', 'projects:write'] };
+const admin = { scopes: ['sources:read', 'sources:write', 'search:query', 'memory:read', 'memory:write', 'keys:write', 'usage:read', 'members:read', 'audit:read', 'projects:write'] };
 const member = { scopes: ['search:query', 'memory:read', 'usage:read', 'sources:read'] };
 
 describe('permissions', () => {
@@ -12,8 +12,8 @@ describe('permissions', () => {
   });
   it('shows every tab to admins and hides admin-only tabs from members', () => {
     expect(visibleTabs(admin).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'memory', 'memorymap', 'import', 'agents', 'brain', 'connect', 'keys', 'usage', 'team', 'activity', 'settings']);
-    expect(visibleTabs(member).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'memory', 'memorymap', 'agents', 'brain', 'connect', 'usage']);
-    expect(visibleTabs(null).map((t) => t.tab)).toEqual(['sources', 'connections']);
+    expect(visibleTabs(member).map((t) => t.tab)).toEqual(['sources', 'search', 'memory', 'memorymap', 'brain', 'usage']);
+    expect(visibleTabs(null).map((t) => t.tab)).toEqual(['sources']);
   });
   it('groups the sidebar into five sections plus Admin and hides pages a member may not open', () => {
     const names = (g: ReturnType<typeof navSections>) => g.map((x) => [x.label, x.tabs.map((i) => i.tab)]);
@@ -27,13 +27,12 @@ describe('permissions', () => {
     ]);
     expect(names(navSections(member))).toEqual([
       ['Home', ['overview']],
-      ['Sources', ['sources', 'connections']],
+      ['Sources', ['sources']],
       ['Ask', ['search']],
       ['Memory', ['memory', 'memorymap', 'brain']],
-      ['Connect', ['connect', 'agents']],
       ['Admin', ['usage']],
     ]);
-    expect(names(navSections(null))).toEqual([['Home', ['overview']], ['Sources', ['sources', 'connections']]]);
+    expect(names(navSections(null))).toEqual([['Home', ['overview']], ['Sources', ['sources']]]);
   });
   it('names actors and actions for people', () => {
     const members = [{ user_id: 'u1', name: 'Dana', email: 'd@x.io' }, { user_id: 'u2', name: null, email: 'e@x.io' }];

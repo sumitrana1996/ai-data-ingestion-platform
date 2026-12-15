@@ -274,17 +274,22 @@ function connectionOf(s: SourceWithPipeline, cipher: CredentialsCipher) {
   }
 }
 
-function toSourceJson(s: SourceWithPipeline, cipher: CredentialsCipher) {
+/** Dashboard members see a source's name, type, health and schedule, not how it connects (hosts, buckets, URLs, account). */
+function readOnlyView(principal: Principal): boolean {
+  return principal.kind === 'user' && !principal.scopes.includes('sources:write');
+}
+
+function toSourceJson(s: SourceWithPipeline, cipher: CredentialsCipher, redact = false) {
   const pipeline = s.pipelines[0];
   return {
     id: s.id,
     project_id: s.projectId,
     type: s.type.toLowerCase(),
     name: s.name,
-    config: s.config,
+    config: redact ? {} : s.config,
     connector_version: s.connectorVersion,
     has_credential: s.credentialId !== null,
-    connection: connectionOf(s, cipher),
+    connection: redact ? null : connectionOf(s, cipher),
     status: s.status,
     status_reason: s.statusReason,
     pipeline: pipeline
@@ -381,13 +386,14 @@ export class SourcesController {
       include: { pipelines: true, credential: true },
       orderBy: { createdAt: 'asc' },
     });
-    return { data: sources.map((s) => toSourceJson(s, this.cipher)) };
+    const redact = readOnlyView(principal);
+    return { data: sources.map((s) => toSourceJson(s, this.cipher, redact)) };
   }
 
   @Get(':sourceId')
   @RequireScope('sources:read')
   async get(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string) {
-    return toSourceJson(await this.load(principal, sourceId), this.cipher);
+    return toSourceJson(await this.load(principal, sourceId), this.cipher, readOnlyView(principal));
   }
 
   /** Starts a sync now. Send an Idempotency-Key header to make retries safe. */

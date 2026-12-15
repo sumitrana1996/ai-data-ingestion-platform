@@ -32,10 +32,13 @@ export const DEFAULT_API_KEY_SCOPES: Scope[] = [
   'search:query',
 ];
 
+/**
+ * Members ask questions and see which sources exist and how healthy they are. They cannot connect,
+ * change, sync or remove sources, mint keys, or see how agents are wired up.
+ */
 const MEMBER_SCOPES: Scope[] = [
   'projects:read',
   'sources:read',
-  'pipelines:run',
   'jobs:read',
   'documents:read',
   'search:query',

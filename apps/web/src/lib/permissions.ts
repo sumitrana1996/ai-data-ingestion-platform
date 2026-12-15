@@ -9,14 +9,14 @@ export type Tab = 'overview' | 'sources' | 'connections' | 'search' | 'memory' |
 
 const TABS: { tab: Exclude<Tab, 'overview'>; label: string; scope: string | null }[] = [
   { tab: 'sources', label: 'Sources & documents', scope: null },
-  { tab: 'connections', label: 'Connections', scope: null },
+  { tab: 'connections', label: 'Connections', scope: 'sources:write' },
   { tab: 'search', label: 'Search', scope: 'search:query' },
   { tab: 'memory', label: 'Memory', scope: 'memory:read' },
   { tab: 'memorymap', label: 'Memory map', scope: 'memory:read' },
   { tab: 'import', label: 'Import exports', scope: 'memory:write' },
-  { tab: 'agents', label: 'Agents & log', scope: 'memory:read' },
+  { tab: 'agents', label: 'Agents & log', scope: 'keys:write' },
   { tab: 'brain', label: 'Brain health', scope: 'memory:read' },
-  { tab: 'connect', label: 'Connect agents', scope: 'memory:read' },
+  { tab: 'connect', label: 'Connect agents', scope: 'keys:write' },
   { tab: 'keys', label: 'API keys', scope: 'keys:write' },
   { tab: 'usage', label: 'Usage & limits', scope: 'usage:read' },
   { tab: 'team', label: 'Team', scope: 'members:read' },

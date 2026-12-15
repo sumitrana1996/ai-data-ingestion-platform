@@ -7,12 +7,11 @@ describe('scopesForRole', () => {
     expect(scopesForRole('ADMIN')).toEqual(SCOPES);
   });
 
-  it('gives members read, run and search, but no write or key management', () => {
+  it('gives members read and search, but no sync, write or key management', () => {
     const member = scopesForRole('MEMBER');
     expect(member).toContain('sources:read');
-    expect(member).toContain('pipelines:run');
     expect(member).toContain('search:query');
-    for (const scope of ['projects:write', 'keys:write', 'sources:write', 'jobs:write', 'documents:write'] as const) {
+    for (const scope of ['projects:write', 'keys:write', 'pipelines:run', 'sources:write', 'jobs:write', 'documents:write'] as const) {
       expect(member).not.toContain(scope);
     }
   });
