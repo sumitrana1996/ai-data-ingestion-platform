@@ -7,7 +7,7 @@ import { saveIntent, takePending, type PendingConnection } from '@/lib/oauth';
 
 type Provider = { source_type: string; label: string };
 
-export function AppSourceForm({ projectId, busy, run, initialType }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void>; initialType?: string }) {
+export function AppSourceForm({ projectId, busy, run, initialType, bare, lockType }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void>; initialType?: string; bare?: boolean; lockType?: boolean }) {
   const [typeKey, setTypeKey] = useState(APP_SOURCES.some((a) => a.type === initialType) ? initialType! : APP_SOURCES[0]!.type);
   const [name, setName] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
@@ -66,17 +66,17 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
   const ready = shownName.trim() !== '' && (connected ? isReadyOAuth(app, values) : isReady(app, values));
 
   return (
-    <div className="card">
-      <h3 style={{ marginTop: 0 }}>Connect an app</h3>
+    <div className={bare ? 'wiz-form' : 'card'}>
+      {!bare && <h3 style={{ marginTop: 0 }}>Connect an app</h3>}
       {connected && <p className="ok" role="status">Connected. Adding your {app.label} source and starting the first sync…</p>}
       <p className="muted">{connected || useConnect ? `Sign in with your own ${app.label} account. No keys to copy; access is read-only where the provider allows it.` : app.help}</p>
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="row">
-        <select value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setValues({}); setManual(false); }} aria-label="App">
+        {!lockType && <select value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setValues({}); setManual(false); }} aria-label="App">
           {APP_SOURCES.map((a) => (
             <option key={a.type} value={a.type}>{a.label}{providers.some((p) => p.source_type === a.type) ? ' · Connect' : ''}</option>
           ))}
-        </select>
+        </select>}
         {useConnect && !connected ? (
           <>
             <button className="primary" disabled={busy} onClick={() => void startConnect()}>Connect {app.label}</button>

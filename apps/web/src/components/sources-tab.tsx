@@ -5,10 +5,9 @@ import { api, post } from '@/lib/api';
 import { describeTest, isFinished, type TestJob } from '@/lib/test-result';
 import { canCancel, canRetry, describeJob } from '@/lib/source-management';
 import { type Me, can } from '@/lib/permissions';
-import { AppSourceForm } from './app-source-form';
-import { S3SourceForm } from './s3-source-form';
 import { SourceRow, type ManagedSource } from './source-row';
-import { RestSourceForm } from './rest-source-form';
+import { Wizard } from './sources-wizard';
+import { PageFade } from './fx';
 
 type Source = ManagedSource;
 interface Doc {
@@ -42,6 +41,7 @@ export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploadTo, setUploadTo] = useState('');
+  const sourcesRef = useRef<Source[]>([]);
 
   const refresh = useCallback(async () => {
     try {
@@ -52,6 +52,7 @@ export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null
         api<{ data: Job[] }>(`/v1/jobs${q}&limit=10`),
       ]);
       setSources(s.data);
+      sourcesRef.current = s.data;
       setDocs(d.data);
       setJobs(j.data);
       setUploadTo((cur) => cur || s.data.find((x) => x.type === 'upload')?.id || '');
@@ -72,17 +73,24 @@ export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null
     return () => clearInterval(t);
   }, [running, refresh]);
 
-  async function run(fn: () => Promise<unknown>) {
+  /** Runs an action, then reloads. Returns the sources that did not exist before it ran, or null when it failed. */
+  async function runTracked(fn: () => Promise<unknown>): Promise<Source[] | null> {
+    const before = new Set(sourcesRef.current.map((x) => x.id));
     setBusy(true);
     setMessage('');
     try {
       await fn();
       await refresh();
+      return sourcesRef.current.filter((x) => !before.has(x.id));
     } catch (e) {
       setMessage((e as Error).message);
+      return null;
     } finally {
       setBusy(false);
     }
+  }
+  async function run(fn: () => Promise<unknown>) {
+    await runTracked(fn);
   }
 
   const createUploadSource = () =>
@@ -92,41 +100,15 @@ export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null
       setUploadTo(s.id);
     });
 
-  const upload = (files: FileList | null) => {
-    if (!files?.length || !uploadTo) return;
+  const upload = async (files: FileList | null): Promise<boolean> => {
+    if (!files?.length || !uploadTo) return false;
     const form = new FormData();
     for (const f of Array.from(files)) form.append('files', f);
-    return run(async () => {
+    return runTracked(async () => {
       await api(`/v1/sources/${uploadTo}/files`, { method: 'POST', body: form });
       if (fileInput.current) fileInput.current.value = '';
-    });
+    }).then((r) => r !== null);
   };
-
-  const [db, setDb] = useState({ kind: 'postgres', name: '', host: '', port: '5432', database: '', table: '', id_column: 'id', text_columns: '', title_column: '', watermark_column: '', username: '', password: '' });
-  const setField = (k: keyof typeof db) => (e: React.ChangeEvent<HTMLInputElement>) => setDb({ ...db, [k]: e.target.value });
-  const dbReady = Object.entries(db).every(([k, v]) => k === 'title_column' || k === 'watermark_column' || v.trim());
-
-  const connectDatabase = () =>
-    run(async () => {
-      await post('/v1/sources', {
-        type: db.kind,
-        project_id: projectId,
-        name: db.name,
-        config: {
-          host: db.host.trim(),
-          port: Number(db.port),
-          database: db.database.trim(),
-          table: db.table.trim(),
-          id_column: db.id_column.trim(),
-          text_columns: db.text_columns.split(',').map((c) => c.trim()).filter(Boolean),
-          ...(db.title_column.trim() ? { title_column: db.title_column.trim() } : {}),
-          ...(db.kind === 'postgres' && db.watermark_column.trim() ? { watermark_column: db.watermark_column.trim(), sync_mode: 'incremental' } : {}),
-        },
-        credential: { username: db.username, password: db.password },
-        schedule_minutes: 1440,
-      });
-      setDb({ ...db, name: '', password: '' });
-    });
 
   const syncNow = (id: string) => run(() => post(`/v1/sources/${id}/sync`));
 
@@ -154,98 +136,74 @@ export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
 
   return (
-    <>
+    <div className="sw">
+    <PageFade>
       {message && <p className="bad" role="alert">{message}</p>}
-      {canWrite && (
-        <>
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Upload files</h3>
-        {uploadSources.length === 0 ? (
-          <div className="row">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your first upload source" />
-            <button className="primary" disabled={busy || !name.trim()} onClick={createUploadSource}>Create</button>
-          </div>
-        ) : (
-          <div className="row">
-            <select value={uploadTo} onChange={(e) => setUploadTo(e.target.value)} aria-label="Upload source">
-              {uploadSources.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-            <input ref={fileInput} type="file" multiple accept=".txt,.md,.html,.htm,.pdf,.docx" disabled={busy} onChange={(e) => void upload(e.target.files)} />
-            <span className="muted">txt, md, html, pdf, docx</span>
-            <button
-              className="link bad"
-              disabled={busy || !uploadTo}
-              onClick={() => confirm('Delete this upload source and all its files and documents? This cannot be undone.') && void run(async () => { await api(`/v1/sources/${uploadTo}`, { method: 'DELETE' }); setUploadTo(''); })}
-            >
-              Delete source
-            </button>
-          </div>
+      <div className="sw-layout">
+        {canWrite && (
+          <Wizard
+            projectId={projectId}
+            busy={busy}
+            runTracked={runTracked}
+            sources={sources}
+            jobs={jobs}
+            onSync={(id) => void syncNow(id)}
+            uploadPanel={(done) =>
+              uploadSources.length === 0 ? (
+                <div className="row">
+                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your first upload source" aria-label="Upload source name" />
+                  <button className="primary" disabled={busy || !name.trim()} onClick={createUploadSource}>Create</button>
+                </div>
+              ) : (
+                <div className="row">
+                  <select value={uploadTo} onChange={(e) => setUploadTo(e.target.value)} aria-label="Upload source">
+                    {uploadSources.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                  <input ref={fileInput} type="file" multiple accept=".txt,.md,.html,.htm,.pdf,.docx" disabled={busy} onChange={(e) => void upload(e.target.files).then((ok) => ok && done(uploadTo))} />
+                  <span className="muted">txt, md, html, pdf, docx</span>
+                  <button
+                    className="link bad"
+                    disabled={busy || !uploadTo}
+                    onClick={() => confirm('Delete this upload source and all its files and documents? This cannot be undone.') && void run(async () => { await api(`/v1/sources/${uploadTo}`, { method: 'DELETE' }); setUploadTo(''); })}
+                  >
+                    Delete source
+                  </button>
+                </div>
+              )
+            }
+          />
         )}
-      </div>
 
+      <div className="sw-side">
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>Connect a database table</h3>
-        <p className="muted">Each row becomes one searchable document, refreshed daily. Use a read-only database user; the connection requires TLS.</p>
-        <div className="row">
-          <select
-            value={db.kind}
-            onChange={(e) => setDb({ ...db, kind: e.target.value, port: e.target.value === 'mysql' ? '3306' : '5432' })}
-            aria-label="Database type"
-          >
-            <option value="postgres">PostgreSQL</option>
-            <option value="mysql">MySQL / MariaDB</option>
-          </select>
-          <input value={db.name} onChange={setField('name')} placeholder="Source name" aria-label="Source name" />
-          <input value={db.host} onChange={setField('host')} placeholder="Host" aria-label="Host" />
-          <input value={db.port} onChange={setField('port')} placeholder="Port" aria-label="Port" style={{ minWidth: 70, width: 80 }} />
-          <input value={db.database} onChange={setField('database')} placeholder="Database" aria-label="Database" />
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <input value={db.table} onChange={setField('table')} placeholder="Table" aria-label="Table" />
-          <input value={db.id_column} onChange={setField('id_column')} placeholder="ID column" aria-label="ID column" />
-          <input value={db.text_columns} onChange={setField('text_columns')} placeholder="Text columns, comma separated" aria-label="Text columns" />
-          <input value={db.title_column} onChange={setField('title_column')} placeholder="Title column (optional)" aria-label="Title column" />
-          {db.kind === 'postgres' && (
-            <input value={db.watermark_column} onChange={setField('watermark_column')} placeholder="Updated-at column (optional, syncs only changes)" aria-label="Watermark column" />
-          )}
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <input value={db.username} onChange={setField('username')} placeholder="Username" aria-label="Username" autoComplete="off" />
-          <input type="password" value={db.password} onChange={setField('password')} placeholder="Password" aria-label="Password" autoComplete="new-password" />
-          <button className="primary" disabled={busy || !dbReady} onClick={connectDatabase}>Connect</button>
-        </div>
+        <h3 style={{ marginTop: 0 }}>Connected sources</h3>
+        {sources.length === 0 && <p className="muted">Nothing connected yet. Pick a source on the left to start.</p>}
+        <table>
+          <tbody>
+            {sources.map((s) => (
+              s.type === 'upload' ? (
+                <tr key={s.id}>
+                  <td>{s.name}<div className="muted">upload · {docs.filter((d) => d.source_id === s.id).length} documents</div></td>
+                  <td><span className={`badge ${s.status === 'ACTIVE' ? 'ok' : 'bad'}`}>{s.status === 'ACTIVE' ? 'Ready' : s.status}</span></td>
+                  <td />
+                </tr>
+              ) : canWrite ? (
+                <SourceRow key={s.id} source={s} busy={busy} run={run} onSync={() => void syncNow(s.id)} onTest={() => void testSource(s.id)} testResult={tests[s.id]} />
+              ) : (
+                <tr key={s.id}>
+                  <td>{s.name}<div className="muted">{s.type}</div></td>
+                  <td>{s.status !== 'ACTIVE' && <span className="badge bad">{s.status}</span>}</td>
+                  <td><button className="link" disabled={busy || s.status === 'PAUSED'} onClick={() => void syncNow(s.id)}>Sync now</button></td>
+                </tr>
+              )
+            ))}
+          </tbody>
+        </table>
       </div>
-
-      <AppSourceForm projectId={projectId} busy={busy} run={run} />
-
-      <S3SourceForm projectId={projectId} busy={busy} run={run} />
-
-      <RestSourceForm projectId={projectId} busy={busy} run={run} />
-        </>
-      )}
-
-      {sources.some((s) => s.type !== 'upload') && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Connected sources</h3>
-          <table>
-            <tbody>
-              {sources.filter((s) => s.type !== 'upload').map((s) => (
-                canWrite ? (
-                  <SourceRow key={s.id} source={s} busy={busy} run={run} onSync={() => void syncNow(s.id)} onTest={() => void testSource(s.id)} testResult={tests[s.id]} />
-                ) : (
-                  <tr key={s.id}>
-                    <td>{s.name}<div className="muted">{s.type}</div></td>
-                    <td>{s.status !== 'ACTIVE' && <span className="badge bad">{s.status}</span>}</td>
-                    <td><button className="link" disabled={busy || s.status === 'PAUSED'} onClick={() => void syncNow(s.id)}>Sync now</button></td>
-                  </tr>
-                )
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      </div>
+      </div>
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Recent syncs</h3>
@@ -294,6 +252,7 @@ export function SourcesTab({ projectId, me }: { projectId: string; me: Me | null
           </table>
         )}
       </div>
-    </>
+    </PageFade>
+    </div>
   );
 }

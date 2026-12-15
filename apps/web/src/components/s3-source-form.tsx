@@ -4,12 +4,12 @@ import { useState } from 'react';
 import { post } from '@/lib/api';
 import { buildS3Source, emptyS3Form, s3Ready } from '@/lib/source-management';
 
-export function S3SourceForm({ projectId, busy, run }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+export function S3SourceForm({ projectId, busy, run, bare }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void>; bare?: boolean }) {
   const [f, setF] = useState(emptyS3Form);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   return (
-    <div className="card">
-      <h3 style={{ marginTop: 0 }}>Connect an S3 bucket</h3>
+    <div className={bare ? 'wiz-form' : 'card'}>
+      {!bare && <h3 style={{ marginTop: 0 }}>Connect an S3 bucket</h3>}
       <p className="muted">Text, Markdown, HTML, PDF and Word files under the prefix are indexed daily. Leave the keys empty to use the platform&apos;s own role with a bucket policy.</p>
       <div className="row">
         <input value={f.name} onChange={set('name')} placeholder="Source name" aria-label="S3 source name" />
