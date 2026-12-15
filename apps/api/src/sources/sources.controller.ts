@@ -14,6 +14,7 @@ import { ObjectStorage } from '../storage/object-storage.js';
 import { CredentialsCipher } from '../crypto/credentials-cipher.js';
 import type { ConnectorCredential, DataSource, Pipeline, Prisma } from '../generated/prisma/client.js';
 import { ACTIVE_STATUSES, JobsService, toJobJson } from '../jobs/jobs.service.js';
+import { OAuthService } from '../oauth/oauth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
 
@@ -218,6 +219,9 @@ const createBody = z.discriminatedUnion('type', [
 
 const SOURCE_TYPE = { upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE', google_drive: 'GOOGLE_DRIVE', slack: 'SLACK', github: 'GITHUB' } as const;
 
+/** `delete_data`: also remove the indexed documents (and the source with them); otherwise they stay searchable. */
+const disconnectBody = z.object({ delete_data: z.boolean().default(false) }).default({ delete_data: false });
+
 const listQuery = z.object({ project_id: uuid.optional() });
 
 /** Credential schema of each source type, taken from the create schema so both always agree. */
@@ -300,6 +304,7 @@ export class SourcesController {
     private readonly audit: AuditService,
     private readonly storage: ObjectStorage,
     private readonly quotas: QuotaService,
+    private readonly oauth: OAuthService,
     @Inject(APP_CONFIG) private readonly appConfig: AppConfig,
   ) {}
 
@@ -525,15 +530,46 @@ export class SourcesController {
   @HttpCode(204)
   @RequireScope('sources:write')
   async remove(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string): Promise<void> {
+    await this.destroy(principal, await this.load(principal, sourceId), 'source.delete');
+  }
+
+  /**
+   * Removes a connector: the stored credential is deleted and, for connected accounts, the provider is asked to
+   * revoke the token. Then either the source and all its indexed documents are deleted (`delete_data: true`), or the
+   * source is paused and kept with its documents, which stay searchable until a new account is connected or the source is deleted.
+   */
+  @Post(':sourceId/disconnect')
+  @RequireScope('sources:write')
+  async disconnect(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string, @Body() body: unknown) {
+    const input = parse(disconnectBody, body ?? {});
     const source = await this.load(principal, sourceId);
+    const revoked = source.credential ? await this.oauth.revoke(source.type.toLowerCase(), source.credential.encryptedSecret) : false;
+    if (input.delete_data) {
+      await this.destroy(principal, source, 'source.disconnect', { delete_data: true, revoked });
+      return { deleted: true, revoked, source: null };
+    }
     await this.prisma.$transaction(async (tx) => {
-      await tx.ingestionJob.updateMany({
-        where: { pipelineId: { in: source.pipelines.map((p) => p.id) }, status: { in: [...ACTIVE_STATUSES] } },
-        data: { status: 'CANCELLED', finishedAt: new Date(), leaseOwner: null, leaseUntil: null },
-      });
+      await this.cancelJobs(tx, source);
+      await tx.dataSource.update({ where: { id: source.id }, data: { status: 'PAUSED', statusReason: 'Disconnected by a user', credentialId: null } });
+      if (source.credentialId) await tx.connectorCredential.deleteMany({ where: { id: source.credentialId } });
+      await this.audit.record(principal, 'source.disconnect', `source:${source.id}`, { type: source.type.toLowerCase(), delete_data: false, revoked }, tx);
+    });
+    return { deleted: false, revoked, source: toSourceJson(await this.load(principal, sourceId), this.cipher) };
+  }
+
+  private cancelJobs(tx: Prisma.TransactionClient, source: SourceWithPipeline) {
+    return tx.ingestionJob.updateMany({
+      where: { pipelineId: { in: source.pipelines.map((p) => p.id) }, status: { in: [...ACTIVE_STATUSES] } },
+      data: { status: 'CANCELLED', finishedAt: new Date(), leaseOwner: null, leaseUntil: null },
+    });
+  }
+
+  private async destroy(principal: Principal, source: SourceWithPipeline, action: string, extra: Record<string, unknown> = {}): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.cancelJobs(tx, source);
       await tx.dataSource.delete({ where: { id: source.id } });
       if (source.credentialId) await tx.connectorCredential.deleteMany({ where: { id: source.credentialId } });
-      await this.audit.record(principal, 'source.delete', `source:${source.id}`, { type: source.type.toLowerCase() }, tx);
+      await this.audit.record(principal, action, `source:${source.id}`, { type: source.type.toLowerCase(), ...extra }, tx);
     });
     if (source.type === 'UPLOAD') {
       const prefix = (source.config as { prefix?: string }).prefix;

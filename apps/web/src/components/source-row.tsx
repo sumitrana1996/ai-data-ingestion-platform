@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { api, post } from '@/lib/api';
+import { RemoveConnector } from './remove-connector';
 import { saveIntent } from '@/lib/oauth';
 import {
   SCHEDULE_OPTIONS, buildConfig, buildCredential, configFields, configReady, configToForm, credentialFields, credentialReady, describeSchedule, scheduleValue,
@@ -83,6 +84,7 @@ export function SourceRow({
           </>
         )}
         {fields.length > 0 && source.connection?.type !== 'oauth' && (<>{' · '}<button className="link" onClick={() => setMode(mode === 'credential' ? 'view' : 'credential')}>Replace credentials</button></>)}
+        {(source.has_credential || source.connection) && (<>{' · '}<RemoveConnector source={source} busy={busy} run={run} label="Remove connector" /></>)}
         {' · '}
         <button
           className="link bad"
