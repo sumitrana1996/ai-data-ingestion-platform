@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { sourceWhere, viewerOf } from '../sources/source-access.js';
 import type { z } from 'zod';
 import { actorOf, type Principal } from '../auth/principal.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -369,7 +370,7 @@ export class MemoryService {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return [];
     const found = await this.prisma.document.findMany({
-      where: { id: { in: unique }, organizationId: ctx.organizationId, projectId: ctx.projectId, status: 'ACTIVE' },
+      where: { id: { in: unique }, organizationId: ctx.organizationId, projectId: ctx.projectId, status: 'ACTIVE', source: sourceWhere(viewerOf(ctx.principal)) },
       select: { id: true },
     });
     if (lenient) return found.map((d) => d.id);
@@ -392,7 +393,7 @@ export class MemoryService {
     const map = new Map<string, DocRef[]>();
     if (memoryIds.length === 0) return map;
     const links = await this.prisma.memoryLink.findMany({
-      where: { memoryId: { in: memoryIds }, organizationId: ctx.organizationId, projectId: ctx.projectId, document: { status: 'ACTIVE' } },
+      where: { memoryId: { in: memoryIds }, organizationId: ctx.organizationId, projectId: ctx.projectId, document: { status: 'ACTIVE', source: sourceWhere(viewerOf(ctx.principal)) } },
       include: { document: { select: { id: true, title: true, sourceId: true } } },
     });
     for (const l of links) {

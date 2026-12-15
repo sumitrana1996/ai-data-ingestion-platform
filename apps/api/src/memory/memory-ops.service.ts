@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { type SourceViewer, sourceWhere } from '../sources/source-access.js';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ObjectStorage } from '../storage/object-storage.js';
@@ -241,12 +242,12 @@ export class MemoryOpsService implements OnModuleInit, OnModuleDestroy {
   // ---- memory map ----
 
   /** Facts, the documents they point to and their tags, for the dashboard graph. */
-  async map(organizationId: string, projectId: string) {
+  async map(organizationId: string, projectId: string, viewer: SourceViewer) {
     const facts = await this.prisma.memory.findMany({
       where: { organizationId, projectId, status: 'ACTIVE' },
       orderBy: { createdAt: 'desc' },
       take: 150,
-      include: { links: { include: { document: { select: { id: true, title: true, status: true } } } } },
+      include: { links: { where: { document: { source: sourceWhere(viewer) } }, include: { document: { select: { id: true, title: true, status: true } } } } },
     });
     const nodes = new Map<string, { id: string; type: 'fact' | 'document' | 'tag'; label: string }>();
     const edges: { from: string; to: string; kind: 'links' | 'tagged' }[] = [];
@@ -263,8 +264,8 @@ export class MemoryOpsService implements OnModuleInit, OnModuleDestroy {
       }
     }
     const [totalDocs, linkedDocs] = await Promise.all([
-      this.prisma.document.count({ where: { organizationId, projectId, status: 'ACTIVE' } }),
-      this.prisma.document.count({ where: { organizationId, projectId, status: 'ACTIVE', memoryLinks: { some: {} } } }),
+      this.prisma.document.count({ where: { organizationId, projectId, status: 'ACTIVE', source: sourceWhere(viewer) } }),
+      this.prisma.document.count({ where: { organizationId, projectId, status: 'ACTIVE', source: sourceWhere(viewer), memoryLinks: { some: {} } } }),
     ]);
     return { nodes: [...nodes.values()], edges, documents_total: totalDocs, documents_without_facts: totalDocs - linkedDocs };
   }

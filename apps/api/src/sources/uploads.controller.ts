@@ -1,4 +1,5 @@
 import { RateLimit } from '../common/rate-limit.js';
+import { sourceWhere, viewerOf } from './source-access.js';
 import { Controller, HttpCode, Inject, Param, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { AuditService } from '../audit/audit.service.js';
@@ -46,7 +47,7 @@ export class UploadsController {
     @UploadedFiles() files: Upload[] | undefined,
   ) {
     const source = await this.prisma.dataSource.findFirst({
-      where: { id: parse(uuid, sourceId), ...this.access.scope(principal) },
+      where: { id: parse(uuid, sourceId), ...this.access.scope(principal), ...sourceWhere(viewerOf(principal)) },
       include: { pipelines: true },
     });
     if (!source) throw ApiError.notFound('Source');

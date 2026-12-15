@@ -2,12 +2,15 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmbeddingProvider } from '../embeddings/embedding-provider.js';
+import { type SourceViewer, sourceSql } from '../sources/source-access.js';
 
 export interface SearchParams {
   organizationId: string;
   projectId: string;
   query: string;
   topK: number;
+  /** Required, so no caller can search without deciding whose view it is. Restricted sources are filtered out in SQL. */
+  viewer: SourceViewer;
   sourceIds?: string[];
   sourceTypes?: ('UPLOAD' | 'S3' | 'POSTGRES' | 'REST' | 'MYSQL' | 'NOTION' | 'CONFLUENCE' | 'GOOGLE_DRIVE' | 'SLACK' | 'GITHUB')[];
 }
@@ -65,6 +68,7 @@ export class SearchService {
     const filters: Prisma.Sql[] = [];
     if (params.sourceIds?.length) filters.push(Prisma.sql`AND d.source_id = ANY(${params.sourceIds}::uuid[])`);
     if (params.sourceTypes?.length) filters.push(Prisma.sql`AND s.type::text = ANY(${params.sourceTypes})`);
+    filters.push(sourceSql(params.viewer));
     const extra = filters.length ? Prisma.join(filters, ' ') : Prisma.empty;
 
     // Use the HNSW index only for the model and size it was built for. The model and size are

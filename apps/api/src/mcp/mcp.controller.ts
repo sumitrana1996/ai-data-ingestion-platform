@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
 import { asRequest, isResponse, RPC, rpcError } from './jsonrpc.js';
 import { MemoryService } from '../memory/memory.service.js';
+import { PUBLIC_VIEWER, sourceWhere } from '../sources/source-access.js';
 import { McpService, type McpScope } from './mcp.service.js';
 
 /**
@@ -49,7 +50,7 @@ export class McpController {
   ) {
     const scope = await this.scope(principal, req);
     const source = await this.prisma.dataSource.findFirst({
-      where: { id: parse(uuid, sourceId), organizationId: scope.organizationId, projectId: scope.projectId },
+      where: { id: parse(uuid, sourceId), organizationId: scope.organizationId, projectId: scope.projectId, ...sourceWhere(PUBLIC_VIEWER) },
     });
     // Same answer for "does not exist" and "belongs to someone else", so ids cannot be probed.
     if (!source) throw ApiError.notFound('Source');

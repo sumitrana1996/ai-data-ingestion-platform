@@ -1,4 +1,5 @@
 import { Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { sourceWhere, viewerOf } from '../sources/source-access.js';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentPrincipal, RequireScope } from '../auth/decorators.js';
@@ -40,7 +41,7 @@ export class JobsController {
       where: {
         ...this.access.scope(principal),
         ...(q.project_id ? { projectId: q.project_id } : {}),
-        ...(q.source_id ? { pipeline: { sourceId: q.source_id } } : {}),
+        pipeline: { source: sourceWhere(viewerOf(principal)), ...(q.source_id ? { sourceId: q.source_id } : {}) },
         ...(q.status ? { status: q.status } : {}),
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -98,7 +99,11 @@ export class JobsController {
 
   private async load(principal: Principal, jobId: string) {
     const job = await this.prisma.ingestionJob.findFirst({
-      where: { id: parse(uuid, jobId), ...this.access.scope(principal) },
+      where: {
+        id: parse(uuid, jobId),
+        ...this.access.scope(principal),
+        pipeline: { source: sourceWhere(viewerOf(principal)) },
+      },
     });
     if (!job) throw ApiError.notFound('Job');
     return job;
