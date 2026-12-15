@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { post } from '@/lib/api';
 import { buildRestSource, emptyRestForm as empty } from '@/lib/rest-source';
 
-export function RestSourceForm({ projectId, busy, run }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+export function RestSourceForm({ projectId, busy, run, bare }: { projectId: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void>; bare?: boolean }) {
   const [f, setF] = useState(empty);
   const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const ready =
@@ -13,8 +13,8 @@ export function RestSourceForm({ projectId, busy, run }: { projectId: string; bu
     (f.auth === 'none' || (f.token && (f.auth !== 'header' || f.header_name.trim())));
 
   return (
-    <div className="card">
-      <h3 style={{ marginTop: 0 }}>Connect a REST API</h3>
+    <div className={bare ? 'wiz-form' : 'card'}>
+      {!bare && <h3 style={{ marginTop: 0 }}>Connect a REST API</h3>}
       <p className="muted">Each record in the JSON response becomes one searchable document, refreshed daily. The URL must be https and publicly reachable.</p>
       <div className="row">
         <input value={f.name} onChange={set('name')} placeholder="Source name" aria-label="REST source name" />

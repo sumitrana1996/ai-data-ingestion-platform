@@ -116,3 +116,20 @@ code { font-family:ui-monospace, monospace; font-size:12.5px; word-break:break-a
 .stack-goals { display:grid; gap:8px; }
 .goal { display:flex; flex-direction:column; gap:2px; align-items:flex-start; text-align:left; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:none; font:inherit; color:var(--fg); cursor:pointer; }
 .goal:hover { background:var(--hover); }
+
+/* Sources: guided connect, always dark. The wrapper re-declares the tokens so every control inside follows. */
+.sw { --bg:#0b0e14; --fg:#e8eaf0; --muted:#98a2b3; --line:#262c38; --card:#141922; --hover:#1e2430; --accent:#6b9cff; --onaccent:#0b1020; --bad:#f87171; --ok:#4ade80; --warn:#fbbf24; color:var(--fg); background:var(--bg); border-radius:12px; padding:14px; color-scheme:dark; }
+.sw-layout { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:12px; align-items:start; }
+.sw-layout > .sw-side:only-child { grid-column:1 / -1; }
+.wiz-steps { list-style:none; display:flex; gap:6px; flex-wrap:wrap; margin:0 0 14px; padding:0; }
+.wiz-steps li { display:flex; align-items:center; gap:7px; padding:5px 11px 5px 6px; border:1px solid var(--line); border-radius:99px; color:var(--muted); font-size:12px; }
+.wiz-steps .n { width:19px; height:19px; border-radius:50%; display:grid; place-items:center; background:var(--hover); font-size:11px; font-weight:600; }
+.wiz-steps li.on { color:var(--fg); border-color:var(--accent); }
+.wiz-steps li.on .n, .wiz-steps li.done .n { background:var(--accent); color:var(--onaccent); }
+.wiz-gallery { grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); margin-bottom:0; }
+.gtile-wrap { padding:0 !important; }
+.wiz-tile { background:none; border:0; width:100%; padding:12px 14px; }
+.wiz-mark { width:30px; height:30px; display:grid; place-items:center; border-radius:8px; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); font-weight:700; font-size:12px; }
+.wiz-form .row input, .wiz-form .row select, .wiz-form .row textarea { flex:1 1 150px; min-width:0; }
+.sw textarea { font:inherit; padding:5px 9px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--fg); }
+@media (max-width: 860px) { .sw-layout { grid-template-columns:minmax(0,1fr); } .sw { padding:8px; } }
