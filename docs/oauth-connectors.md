@@ -15,6 +15,10 @@ A provider shows a Connect button only when **both** of its values are set. Regi
 
 Set on the **API and the worker** (the worker uses the client id and secret to renew tokens): the eight `*_OAUTH_CLIENT_*` variables. Set on the **API only**: `OAUTH_REDIRECT_BASE_URL`. `docker-compose.yml` and `.env.example` already pass them through.
 
+## After you press Connect
+
+Connecting only proves who you are; nothing is indexed until a **source** exists. After the provider sends you back, the Add connector screen shows "Connected as …". Press **Add source** (leave Folder or Repositories empty to index your whole My Drive, or every repository the account can read) and the first sync starts straight away, then repeats daily. The **Connected accounts** list stays empty until that step. If Drive still shows no documents, check that the **Google Drive API** is enabled in the same Google Cloud project as the OAuth client.
+
 ## How it works
 
 1. The dashboard calls `POST /v1/oauth/<type>/start`; the API returns the provider's consent address, with an encrypted, expiring (10 minutes) `state` that records the organization and user, plus a PKCE challenge for Google.

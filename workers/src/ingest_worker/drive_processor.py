@@ -71,6 +71,8 @@ def sign_assertion(client_email: str, private_key_pem: str, token_url: str, now:
 
 
 def folder_id(raw: Any) -> str:
+    if isinstance(raw, str) and raw.strip() == "root":
+        return "root"  # Google's alias for the signed-in user's My Drive
     if not isinstance(raw, str) or not _FOLDER_ID.match(raw.strip()):
         raise ConfigError("Source needs a valid Google Drive folder id", code="invalid_folder_id")
     return raw.strip()

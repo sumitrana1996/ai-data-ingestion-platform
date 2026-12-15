@@ -42,11 +42,13 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
 
   const useConnect = canConnect && !manual;
   const fields = connected ? oauthFields(app) : useConnect ? [] : app.fields;
-  const ready = name.trim() !== '' && (connected ? isReadyOAuth(app, values) : isReady(app, values));
+  const shownName = name || (connected ? `${app.label}${connected.account ? ` (${connected.account})` : ''}` : '');
+  const ready = shownName.trim() !== '' && (connected ? isReadyOAuth(app, values) : isReady(app, values));
 
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Connect an app</h3>
+      {connected && <p className="ok" role="status">You are connected, but nothing is indexed yet. Leave {app.type === 'github' ? 'Repositories' : 'Folder'} empty to index {app.type === 'github' ? 'every repository this account can read' : 'your whole My Drive'}, then press <b>Add source</b>.</p>}
       <p className="muted">{connected || useConnect ? `Sign in with your own ${app.label} account. No keys to copy; access is read-only where the provider allows it.` : app.help}</p>
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="row">
@@ -63,7 +65,7 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
         ) : (
           <>
             {connected && <span className="badge ok">Connected{connected.account ? ` as ${connected.account}` : ''}</span>}
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Source name" aria-label="App source name" />
+            <input value={shownName} onChange={(e) => setName(e.target.value)} placeholder="Source name" aria-label="App source name" />
             {fields.map((f) =>
               f.multiline ? (
                 <textarea
@@ -94,7 +96,7 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
               disabled={busy || !ready}
               onClick={() =>
                 void run(async () => {
-                  const body = connected ? buildOAuthSource(app, projectId, name, values, connected.credential_id) : buildAppSource(app, projectId, name, values);
+                  const body = connected ? buildOAuthSource(app, projectId, shownName, values, connected.credential_id) : buildAppSource(app, projectId, name, values);
                   await post('/v1/sources', body);
                   setName('');
                   setValues({});

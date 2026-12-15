@@ -120,7 +120,7 @@ const createBody = z.discriminatedUnion('type', [
     name: z.string().trim().min(1).max(100),
     /** The folder to index; share it with the service account's email address. */
     config: z.object({
-      folder_id: z.string().regex(/^[A-Za-z0-9_-]{5,100}$/),
+      folder_id: z.union([z.literal('root'), z.string().regex(/^[A-Za-z0-9_-]{5,100}$/)]),
       max_files: z.number().int().min(1).max(50_000).optional(),
     }),
     /** Only the two fields we use from a service account key file; its other fields are not stored. */
@@ -155,7 +155,9 @@ const createBody = z.discriminatedUnion('type', [
     project_id: uuid.optional(),
     name: z.string().trim().min(1).max(100),
     config: z.object({
-      repos: z.array(z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)).min(1).max(50),
+      repos: z.array(z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)).max(50),
+      /** With an empty `repos`: index the repositories the connected account can read. */
+      all_repos: z.boolean().optional(),
       include: z.array(z.enum(['docs', 'issues'])).min(1).max(2).optional(),
       /** For GitHub Enterprise Server, for example https://github.example.com/api/v3. */
       api_url: z.string().url().max(500).optional(),

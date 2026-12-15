@@ -90,7 +90,7 @@ describe('connected accounts', () => {
   });
   it('is ready without a token once the other required fields are filled', () => {
     expect(isReadyOAuth(byType('notion'), {})).toBe(true);
-    expect(isReadyOAuth(byType('github'), {})).toBe(false);
+    expect(isReadyOAuth(byType('github'), {})).toBe(true);
     expect(isReadyOAuth(byType('github'), { repos: 'acme/docs' })).toBe(true);
     expect(isReadyOAuth(byType('github'), { repos: 'nope' })).toBe(false);
     expect(isReadyOAuth(byType('google_drive'), { folder: 'https://drive.google.com/drive/folders/abc123' })).toBe(true);
@@ -104,5 +104,14 @@ describe('connected accounts', () => {
       oauth_credential_id: 'cred-1',
       schedule_minutes: 1440,
     });
+  });
+
+  it('lets a connected Drive or GitHub account omit the folder or repositories', () => {
+    const drive = APP_SOURCES.find((a) => a.type === 'google_drive')!;
+    const github = APP_SOURCES.find((a) => a.type === 'github')!;
+    expect(isReadyOAuth(drive, {})).toBe(true);
+    expect(isReadyOAuth(github, {})).toBe(true);
+    expect(buildOAuthSource(drive, 'p1', 'D', {}, 'c1').config).toEqual({ folder_id: 'root' });
+    expect(buildOAuthSource(github, 'p1', 'G', {}, 'c1').config).toEqual({ repos: [], all_repos: true });
   });
 });
