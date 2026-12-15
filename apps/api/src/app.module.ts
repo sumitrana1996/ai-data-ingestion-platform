@@ -15,6 +15,7 @@ import { McpController } from './mcp/mcp.controller.js';
 import { McpService } from './mcp/mcp.service.js';
 import { MemoryService } from './memory/memory.service.js';
 import { MemoryOpsService } from './memory/memory-ops.service.js';
+import { MemoryHygieneService } from './memory/memory-hygiene.service.js';
 import { MemoryController } from './memory/memory.controller.js';
 import { CHAT_PROVIDER, createChatProvider } from './memory/chat-provider.js';
 import { SearchController } from './search/search.controller.js';
@@ -73,6 +74,7 @@ export class AppModule implements NestModule {
         McpService,
         MemoryService,
         MemoryOpsService,
+        MemoryHygieneService,
         { provide: CHAT_PROVIDER, useFactory: () => createChatProvider(config) },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },

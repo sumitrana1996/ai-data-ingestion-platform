@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { type Me, can } from '@/lib/permissions';
+import { MemoryHygiene } from './memory-hygiene';
 
 interface Fact {
   id: string;
@@ -63,6 +64,8 @@ export function MemoryTab({ projectId, me }: { projectId: string; me: Me | null 
   }
 
   return (
+    <>
+    <MemoryHygiene projectId={projectId} me={me} onChanged={() => void load()} />
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Memory bank</h3>
       <p className="muted">
@@ -103,5 +106,6 @@ export function MemoryTab({ projectId, me }: { projectId: string; me: Me | null 
       )}
       {next && <button className="link" disabled={loading} onClick={() => void load(next)}>Load more</button>}
     </div>
+    </>
   );
 }
