@@ -59,3 +59,15 @@ export function timeAgo(iso: string, now: number = Date.now()): string {
   if (s < 30 * 86400) return `${Math.floor(s / 86400)} d ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+/** When the pipeline last finished a sync that indexed something (SUCCEEDED or PARTIAL); jobs are newest first. */
+export function lastSyncedAt(pipelineId: string | undefined, jobs: (HealthJob & { created_at: string })[]): string | null {
+  if (!pipelineId) return null;
+  const j = jobs.find((x) => x.pipeline_id === pipelineId && x.trigger !== 'TEST' && (x.status === 'SUCCEEDED' || x.status === 'PARTIAL'));
+  return j ? j.created_at : null;
+}
+
+/** "Synced 2 h ago" or "Never synced". */
+export function freshnessLabel(iso: string | null, now: number = Date.now()): string {
+  return iso ? `Synced ${timeAgo(iso, now)}` : 'Never synced';
+}
