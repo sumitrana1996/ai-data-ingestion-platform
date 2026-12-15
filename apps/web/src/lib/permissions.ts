@@ -44,21 +44,27 @@ export function describeAction(action: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export interface NavGroup {
-  heading: string | null;
-  items: { tab: Tab; label: string }[];
+export interface NavSection {
+  id: string;
+  label: string;
+  /** Pages in this section; the first one opens when the section is clicked. */
+  tabs: { tab: Tab; label: string }[];
 }
 
-/** Sidebar layout: Overview first, then the pages this user may open, with admin pages under Manage. */
-export function sidebarGroups(me: Pick<Me, 'scopes'> | null): NavGroup[] {
-  const tabs = visibleTabs(me);
-  const isMain = (t: Tab) => t === 'sources' || t === 'connections' || t === 'search';
-  const isMemory = (t: Tab) => t === 'memory' || t === 'memorymap' || t === 'import' || t === 'agents' || t === 'brain' || t === 'connect';
-  const main = tabs.filter((t) => isMain(t.tab));
-  const memory = tabs.filter((t) => isMemory(t.tab));
-  const manage = tabs.filter((t) => !isMain(t.tab) && !isMemory(t.tab));
-  const groups: NavGroup[] = [{ heading: null, items: [{ tab: 'overview', label: 'Overview' }, ...main] }];
-  if (memory.length > 0) groups.push({ heading: 'Agent memory', items: memory });
-  if (manage.length > 0) groups.push({ heading: 'Manage', items: manage });
-  return groups;
+const SECTIONS: { id: string; label: string; tabs: { tab: Tab; label: string }[] }[] = [
+  { id: 'home', label: 'Home', tabs: [{ tab: 'overview', label: 'Overview' }] },
+  { id: 'sources', label: 'Sources', tabs: [{ tab: 'sources', label: 'Files & databases' }, { tab: 'connections', label: 'Apps & keys' }] },
+  { id: 'ask', label: 'Ask', tabs: [{ tab: 'search', label: 'Search' }] },
+  { id: 'memory', label: 'Memory', tabs: [{ tab: 'memory', label: 'Facts' }, { tab: 'memorymap', label: 'Map' }, { tab: 'import', label: 'Import' }, { tab: 'brain', label: 'Health' }] },
+  { id: 'connect', label: 'Connect', tabs: [{ tab: 'connect', label: 'Set up an AI tool' }, { tab: 'agents', label: 'Agents & log' }, { tab: 'keys', label: 'API keys' }] },
+  { id: 'admin', label: 'Admin', tabs: [{ tab: 'usage', label: 'Usage & limits' }, { tab: 'team', label: 'Team' }, { tab: 'activity', label: 'Activity' }, { tab: 'settings', label: 'Project settings' }] },
+];
+
+/**
+ * Sidebar sections: Home, Sources, Ask, Memory, Connect, then Admin. Every page keeps its address; a section
+ * only groups the pages this user may open and is left out when none of them is allowed.
+ */
+export function navSections(me: Pick<Me, 'scopes'> | null): NavSection[] {
+  const allowed = new Set<Tab>(['overview', ...visibleTabs(me).map((t) => t.tab)]);
+  return SECTIONS.map((s) => ({ ...s, tabs: s.tabs.filter((t) => allowed.has(t.tab)) })).filter((s) => s.tabs.length > 0);
 }

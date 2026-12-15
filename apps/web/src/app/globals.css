@@ -108,3 +108,11 @@ code { font-family:ui-monospace, monospace; font-size:12.5px; word-break:break-a
 .gtile:not(:disabled):hover { transform:translateY(-2px); border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow:0 6px 18px -10px color-mix(in srgb, var(--accent) 60%, transparent); }
 .nav { transition:background .12s ease, color .12s ease; }
 @media (prefers-reduced-motion: reduce) { .gtile, .gtile:not(:disabled):hover { transition:none; transform:none; } }
+
+.subtabs { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:14px; }
+.subtab { background:none; border:0; border-bottom:2px solid transparent; padding:8px 12px; font:inherit; color:var(--muted); cursor:pointer; margin-bottom:-1px; }
+.subtab:hover { color:var(--fg); }
+.subtab[aria-selected=true] { color:var(--fg); font-weight:600; border-bottom-color:var(--navonfg); }
+.stack-goals { display:grid; gap:8px; }
+.goal { display:flex; flex-direction:column; gap:2px; align-items:flex-start; text-align:left; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:none; font:inherit; color:var(--fg); cursor:pointer; }
+.goal:hover { background:var(--hover); }

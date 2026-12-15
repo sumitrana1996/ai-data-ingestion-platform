@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { type Me, can, describeAction, describeActor } from '@/lib/permissions';
 import { describeJob } from '@/lib/source-management';
-import { jobTone, sourceHealth, statusLabel, timeAgo } from '@/lib/overview';
+import { freshnessLabel, jobTone, lastSyncedAt, sourceHealth, statusLabel, timeAgo } from '@/lib/overview';
 import { QUOTA_LABELS, QUOTA_ORDER, describeLine, levelOf, percentUsed, type Quotas } from '@/lib/usage';
 import type { Tab } from '@/lib/permissions';
 import { EmptyState, Loading, Num, SpotCard } from './fx';
@@ -124,7 +124,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
           </h3>
           {health.total === 0 ? (
             <EmptyState title="No sources yet">
-              <button className="link" onClick={() => onOpen('sources')}>Connect your first source</button> to start indexing.
+              <button className="link" onClick={() => onOpen('sources')}>Add a file or database</button>, <button className="link" onClick={() => onOpen('connections')}>connect an app</button>, or <button className="link" onClick={() => onOpen('connect')}>connect an AI tool</button> to get started.
             </EmptyState>
           ) : (
             <>
@@ -142,14 +142,18 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
               </div>
               <table style={{ marginTop: 8 }}>
                 <tbody>
-                  {sources.filter((s) => s.status !== 'ACTIVE' || sourceHealth([s], real).attention > 0).slice(0, 5).map((s) => (
-                    <tr key={s.id}>
-                      <td><b>{s.name}</b> <span className="muted">{s.type}</span></td>
-                      <td style={{ textAlign: 'right' }}>
-                        <span className={`pill ${s.status === 'PAUSED' ? 'mut' : 'bad'}`}>{s.status === 'PAUSED' ? 'Paused' : 'Needs attention'}</span>
-                      </td>
-                    </tr>
-                  ))}
+                  {sources.slice(0, 8).map((s) => {
+                    const bad = s.status === 'ERROR' || sourceHealth([s], real).attention > 0;
+                    return (
+                      <tr key={s.id}>
+                        <td><b>{s.name}</b> <span className="muted">{s.type}</span></td>
+                        <td className="muted">{freshnessLabel(lastSyncedAt(s.pipeline?.id, real))}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          <span className={`pill ${s.status === 'PAUSED' ? 'mut' : bad ? 'bad' : 'ok'}`}>{s.status === 'PAUSED' ? 'Paused' : bad ? 'Needs attention' : 'Healthy'}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </>

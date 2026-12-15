@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobTone, sourceHealth, statusLabel, timeAgo } from './overview';
+import { freshnessLabel, jobTone, lastSyncedAt, sourceHealth, statusLabel, timeAgo } from './overview';
 
 describe('overview helpers', () => {
   it('maps job statuses to tones', () => {
@@ -34,5 +34,17 @@ describe('overview helpers', () => {
     expect(timeAgo('2026-12-14T11:56:00Z', now)).toBe('4 min ago');
     expect(timeAgo('2026-12-14T09:00:00Z', now)).toBe('3 h ago');
     expect(timeAgo('2026-12-12T12:00:00Z', now)).toBe('2 d ago');
+  });
+  it('finds the last useful sync and words it for people', () => {
+    const jobs = [
+      { pipeline_id: 'p1', status: 'FAILED', trigger: 'MANUAL', created_at: '2026-12-15T10:00:00Z' },
+      { pipeline_id: 'p1', status: 'SUCCEEDED', trigger: 'SCHEDULE', created_at: '2026-12-15T08:00:00Z' },
+      { pipeline_id: 'p2', status: 'SUCCEEDED', trigger: 'TEST', created_at: '2026-12-15T09:00:00Z' },
+    ];
+    expect(lastSyncedAt('p1', jobs)).toBe('2026-12-15T08:00:00Z');
+    expect(lastSyncedAt('p2', jobs)).toBeNull();
+    expect(lastSyncedAt(undefined, jobs)).toBeNull();
+    expect(freshnessLabel(null)).toBe('Never synced');
+    expect(freshnessLabel('2026-12-15T08:00:00Z', new Date('2026-12-15T10:00:00Z').getTime())).toBe('Synced 2 h ago');
   });
 });

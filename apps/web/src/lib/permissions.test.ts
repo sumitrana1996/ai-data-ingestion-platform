@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { can, describeAction, describeActor, sidebarGroups, visibleTabs } from './permissions';
+import { can, describeAction, describeActor, navSections, visibleTabs } from './permissions';
 
 const admin = { scopes: ['search:query', 'memory:read', 'memory:write', 'keys:write', 'usage:read', 'members:read', 'audit:read', 'projects:write'] };
 const member = { scopes: ['search:query', 'memory:read', 'usage:read', 'sources:read'] };
@@ -15,19 +15,25 @@ describe('permissions', () => {
     expect(visibleTabs(member).map((t) => t.tab)).toEqual(['sources', 'connections', 'search', 'memory', 'memorymap', 'agents', 'brain', 'connect', 'usage']);
     expect(visibleTabs(null).map((t) => t.tab)).toEqual(['sources', 'connections']);
   });
-  it('groups the sidebar with Overview first and hides admin pages from members', () => {
-    const names = (g: ReturnType<typeof sidebarGroups>) => g.map((x) => [x.heading, x.items.map((i) => i.tab)]);
-    expect(names(sidebarGroups(admin))).toEqual([
-      [null, ['overview', 'sources', 'connections', 'search']],
-      ['Agent memory', ['memory', 'memorymap', 'import', 'agents', 'brain', 'connect']],
-      ['Manage', ['keys', 'usage', 'team', 'activity', 'settings']],
+  it('groups the sidebar into five sections plus Admin and hides pages a member may not open', () => {
+    const names = (g: ReturnType<typeof navSections>) => g.map((x) => [x.label, x.tabs.map((i) => i.tab)]);
+    expect(names(navSections(admin))).toEqual([
+      ['Home', ['overview']],
+      ['Sources', ['sources', 'connections']],
+      ['Ask', ['search']],
+      ['Memory', ['memory', 'memorymap', 'import', 'brain']],
+      ['Connect', ['connect', 'agents', 'keys']],
+      ['Admin', ['usage', 'team', 'activity', 'settings']],
     ]);
-    expect(names(sidebarGroups(member))).toEqual([
-      [null, ['overview', 'sources', 'connections', 'search']],
-      ['Agent memory', ['memory', 'memorymap', 'agents', 'brain', 'connect']],
-      ['Manage', ['usage']],
+    expect(names(navSections(member))).toEqual([
+      ['Home', ['overview']],
+      ['Sources', ['sources', 'connections']],
+      ['Ask', ['search']],
+      ['Memory', ['memory', 'memorymap', 'brain']],
+      ['Connect', ['connect', 'agents']],
+      ['Admin', ['usage']],
     ]);
-    expect(names(sidebarGroups(null))).toEqual([[null, ['overview', 'sources', 'connections']]]);
+    expect(names(navSections(null))).toEqual([['Home', ['overview']], ['Sources', ['sources', 'connections']]]);
   });
   it('names actors and actions for people', () => {
     const members = [{ user_id: 'u1', name: 'Dana', email: 'd@x.io' }, { user_id: 'u2', name: null, email: 'e@x.io' }];
