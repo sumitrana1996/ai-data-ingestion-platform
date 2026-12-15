@@ -129,6 +129,7 @@ describe('oauth connect', () => {
     const done = (await http.post('/v1/oauth/complete').set('Authorization', admin).send({ code: 'c', state }).expect(201)).body;
 
     const listed = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ files: [{ id: 'f1', name: 'Handbook' }] }), { status: 200 }));
+    listed.mockClear();
     const res = await http.get(`/v1/oauth/credentials/${done.credential_id}/resources?parent=abc_DEF`).set('Authorization', admin).expect(200);
     expect(res.body.data).toEqual([{ id: 'f1', name: 'Handbook' }]);
     const url = new URL(String(listed.mock.calls[0]![0]));
@@ -159,6 +160,8 @@ describe('oauth connect', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ ok: true, channels: [{ id: 'C1', name: 'general' }] }), { status: 200 }));
     const res = await http.get(`/v1/oauth/credentials/${slack.credential_id}/resources`).set('Authorization', admin).expect(200);
     expect(res.body.data).toEqual([{ id: 'C1', name: '#general' }]);
+    // Other tests count unused Slack connections, so do not leave this one behind.
+    await app.get(PrismaService).connectorCredential.delete({ where: { id: slack.credential_id } });
 
     ({ state } = await startFlow(admin, 'notion'));
     providerReplies({ access_token: 'secret_abc', workspace_name: 'Acme HQ' });
