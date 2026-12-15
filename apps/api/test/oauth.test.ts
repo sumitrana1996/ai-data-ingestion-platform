@@ -147,7 +147,7 @@ describe('oauth connect', () => {
     await http
       .post('/v1/sources')
       .set('Authorization', admin)
-      .send({ type: 'google_drive', project_id: project.id, name: 'Handbook', config: { folder_id: 'f1' }, oauth_credential_id: done.credential_id })
+      .send({ type: 'google_drive', project_id: project.id, name: 'Handbook', config: { folder_id: 'folder12345' }, oauth_credential_id: done.credential_id })
       .expect(201);
     await http.get(`/v1/oauth/credentials/${done.credential_id}/resources`).set('Authorization', admin).expect(404);
   });
