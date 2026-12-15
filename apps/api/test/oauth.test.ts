@@ -175,4 +175,65 @@ describe('oauth connect', () => {
       .expect(201);
     expect(res.body.connection).toEqual({ type: 'manual', account: null });
   });
+
+  describe('disconnect', () => {
+    async function connected(admin: string, type: 'notion' | 'slack', projectId: string) {
+      const { state } = await startFlow(admin, type);
+      providerReplies(type === 'slack' ? { ok: true, access_token: 'xoxb-secret', team: { name: 'Acme' } } : { access_token: 'secret_tok', workspace_name: 'Acme HQ' });
+      const done = (await http.post('/v1/oauth/complete').set('Authorization', admin).send({ code: 'c', state }).expect(201)).body;
+      return (
+        await http.post('/v1/sources').set('Authorization', admin).send({ type, project_id: projectId, name: 'S', oauth_credential_id: done.credential_id }).expect(201)
+      ).body as { id: string };
+    }
+
+    it('keeps the source and its documents: deletes the credential, revokes with the provider and pauses', async () => {
+      const admin = session(unique('user'), unique('org'));
+      const project = (await http.post('/v1/projects').set('Authorization', admin).send({ name: 'P' }).expect(201)).body;
+      const source = await connected(admin, 'slack', project.id);
+      const prisma = app.get(PrismaService);
+      const before = await prisma.dataSource.findUniqueOrThrow({ where: { id: source.id } });
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockClear().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      const res = await http.post(`/v1/sources/${source.id}/disconnect`).set('Authorization', admin).send({}).expect(201);
+      expect(res.body).toMatchObject({ deleted: false, revoked: true, source: { status: 'PAUSED', status_reason: 'Disconnected by a user', has_credential: false, connection: null } });
+      expect(fetchMock.mock.calls[0]![0]).toBe('https://slack.com/api/auth.revoke');
+      expect((fetchMock.mock.calls[0]![1]!.headers as Record<string, string>)['Authorization']).toBe('Bearer xoxb-secret');
+      expect(await prisma.connectorCredential.findUnique({ where: { id: before.credentialId! } })).toBeNull();
+      expect(await prisma.dataSource.findUnique({ where: { id: source.id } })).not.toBeNull();
+      expect(await prisma.auditLog.count({ where: { action: 'source.disconnect', target: `source:${source.id}` } })).toBe(1);
+      // A new account can be connected to the same source afterwards.
+      const { state } = await startFlow(admin, 'slack');
+      providerReplies({ ok: true, access_token: 'xoxb-new', team: { name: 'Acme' } });
+      const done = (await http.post('/v1/oauth/complete').set('Authorization', admin).send({ code: 'c', state }).expect(201)).body;
+      const back = await http.patch(`/v1/sources/${source.id}`).set('Authorization', admin).send({ oauth_credential_id: done.credential_id }).expect(200);
+      expect(back.body).toMatchObject({ status: 'ACTIVE', connection: { type: 'oauth' } });
+    });
+
+    it('deletes the source with its documents when asked, and still disconnects if the provider is unreachable', async () => {
+      const admin = session(unique('user'), unique('org'));
+      const project = (await http.post('/v1/projects').set('Authorization', admin).send({ name: 'P' }).expect(201)).body;
+      const source = await connected(admin, 'slack', project.id);
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('down'));
+      const res = await http.post(`/v1/sources/${source.id}/disconnect`).set('Authorization', admin).send({ delete_data: true }).expect(201);
+      expect(res.body).toEqual({ deleted: true, revoked: false, source: null });
+      await http.get(`/v1/sources/${source.id}`).set('Authorization', admin).expect(404);
+      expect(await app.get(PrismaService).connectorCredential.count({ where: { sources: { none: {} }, provider: 'slack', createdAt: { gt: new Date(Date.now() - 60_000) } } })).toBe(0);
+    });
+
+    it('does not call a provider without a revoke API, and respects roles and organizations', async () => {
+      const org = unique('org');
+      const admin = session(unique('user'), org);
+      const other = session(unique('user'), unique('org'));
+      const project = (await http.post('/v1/projects').set('Authorization', admin).send({ name: 'P' }).expect(201)).body;
+      const source = await connected(admin, 'notion', project.id);
+      await http.post(`/v1/sources/${source.id}/disconnect`).set('Authorization', session(unique('user'), org, 'member')).send({}).expect(403);
+      await http.post(`/v1/sources/${source.id}/disconnect`).set('Authorization', other).send({}).expect(404);
+      await http.post(`/v1/sources/${source.id}/disconnect`).set('Authorization', 'Bearer nope').send({}).expect(401);
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockClear();
+      await http.post(`/v1/sources/${source.id}/disconnect`).set('Authorization', admin).send({ delete_data: 'yes' }).expect(400);
+      const res = await http.post(`/v1/sources/${source.id}/disconnect`).set('Authorization', admin).send({}).expect(201);
+      expect(res.body.revoked).toBe(false);
+      expect(res.body.source.status).toBe('PAUSED');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -133,3 +133,14 @@ code { font-family:ui-monospace, monospace; font-size:12.5px; word-break:break-a
 .wiz-form .row input, .wiz-form .row select, .wiz-form .row textarea { flex:1 1 150px; min-width:0; }
 .sw textarea { font:inherit; padding:5px 9px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--fg); }
 @media (max-width: 860px) { .sw-layout { grid-template-columns:minmax(0,1fr); } .sw { padding:8px; } }
+
+/* Remove-connector confirm dialog: native <dialog>, so focus is trapped and Esc closes it. Uses the theme tokens, so it follows light and dark. */
+.rm-dialog { width:min(460px, calc(100vw - 24px)); padding:16px 18px; border:1px solid var(--line); border-radius:var(--r); background:var(--card); color:var(--fg); }
+.rm-dialog::backdrop { background:rgb(0 0 0 / 0.5); }
+.rm-dialog h3 { margin:0 0 8px; }
+.rm-choice { border:1px solid var(--line); border-radius:8px; margin:12px 0; padding:8px 12px; display:grid; gap:6px; }
+.rm-choice legend { padding:0 4px; color:var(--muted); }
+.rm-choice label { display:flex; gap:8px; align-items:center; }
+.rm-actions { justify-content:flex-end; flex-wrap:wrap; }
+.rm-actions .danger { background:var(--bad); border-color:var(--bad); color:#fff; }
+@media (prefers-reduced-motion: no-preference) { .rm-dialog[open] { animation:rm-in .14s ease-out; } @keyframes rm-in { from { opacity:0; transform:translateY(6px); } } }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/api';
 import {
-  CONNECTORS, HEALTH_LABEL, type ConnectedSource, type Health, connectable, connectorInfo, healthCounts, healthOf, isManual,
+  CONNECTORS, HEALTH_LABEL, type ConnectedSource, type Health, OAUTH_TYPES, canRemoveConnector, connectable, connectorInfo, healthCounts, healthOf, isManual,
 } from '@/lib/connections';
 import { mcpUrl } from '@/lib/mcp';
 import { peekPending, saveIntent } from '@/lib/oauth';
@@ -12,6 +12,7 @@ import { buildCredential, credentialFields, credentialReady, describeSchedule } 
 import { AppSourceForm } from './app-source-form';
 import { RestSourceForm } from './rest-source-form';
 import { S3SourceForm } from './s3-source-form';
+import { RemoveConnector } from './remove-connector';
 import { EmptyState, Loading, Num, SpotCard } from './fx';
 
 type View = 'accounts' | 'add' | 'manual';
@@ -20,7 +21,7 @@ type Run = (fn: () => Promise<unknown>) => Promise<void>;
 /** Public base URL of the API as agents reach it (the dashboard's /api/proxy is not for external clients). */
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'https://YOUR_API_HOST';
 const ACTIVE_JOB = new Set(['QUEUED', 'RUNNING', 'EXTRACTING', 'NORMALIZING', 'INDEXING']);
-const PILL: Record<Health, string> = { ok: 'ok', syncing: 'run', reconnect: 'bad', paused: 'mut' };
+const PILL: Record<Health, string> = { ok: 'ok', syncing: 'run', reconnect: 'bad', paused: 'mut', disconnected: 'mut' };
 
 function Tile({ type }: { type: string }) {
   const c = connectorInfo(type);
@@ -108,7 +109,7 @@ export function ConnectionsTab({ projectId, me, onOpen }: { projectId: string; m
             <SpotCard className="kpi"><b className="ok"><Num value={counts.ok} /></b><small>Healthy</small></SpotCard>
             <SpotCard className="kpi"><b className={counts.reconnect ? 'bad' : ''}><Num value={counts.reconnect} /></b><small>Need reconnect</small></SpotCard>
             <SpotCard className="kpi"><b><Num value={counts.syncing} /></b><small>Syncing now</small></SpotCard>
-            <SpotCard className="kpi"><b><Num value={counts.paused} /></b><small>Paused</small></SpotCard>
+            <SpotCard className="kpi"><b><Num value={counts.paused + counts.disconnected} /></b><small>Paused</small></SpotCard>
           </div>
           {canWrite && needReconnect.map((s) => (
             <div className="card banner" key={s.id} role="alert">
@@ -193,9 +194,14 @@ function AccountRow({ source: s, health, busy, canWrite, run, onReconnect }: { s
       <td className="muted">{describeSchedule(s.pipeline?.schedule_minutes)}</td>
       <td><code className="mcpurl" title={url}>{url.replace(/^https?:\/\//, '')}</code> <button className="link" onClick={() => void copy()} aria-label={`Copy the MCP address of ${s.name}`}>{copied ? 'Copied' : 'Copy'}</button></td>
       <td>
-        {canWrite && s.connection?.type === 'oauth' && (
-          <button className={health === 'reconnect' ? 'primary' : ''} disabled={busy} onClick={() => void run(onReconnect)}>Reconnect</button>
-        )}
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          {canWrite && (s.connection?.type === 'oauth' || (health === 'disconnected' && OAUTH_TYPES.includes(s.type))) && (
+            <button className={health === 'reconnect' || health === 'disconnected' ? 'primary' : ''} disabled={busy} onClick={() => void run(onReconnect)}>
+              {health === 'disconnected' ? 'Connect again' : 'Reconnect'}
+            </button>
+          )}
+          {canWrite && canRemoveConnector(s) && <RemoveConnector source={s} busy={busy} run={run} />}
+        </div>
       </td>
     </tr>
   );
@@ -210,6 +216,7 @@ function ManualRow({ source: s, busy, canWrite, run }: { source: ConnectedSource
       <td><span className="grow"><Tile type={s.type} /><span><b>{s.name}</b><div className="muted">{connectorInfo(s.type).label}</div></span></span></td>
       <td>
         {canWrite && fields.length > 0 && <button className="link" onClick={() => setOpen(!open)}>Replace key</button>}
+        {canWrite && canRemoveConnector(s) && <> {' · '} <RemoveConnector source={s} busy={busy} run={run} /></>}
         {open && (
           <div className="row" style={{ marginTop: 8 }}>
             {fields.map((f) => (

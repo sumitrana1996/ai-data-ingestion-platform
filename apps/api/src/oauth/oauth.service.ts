@@ -101,6 +101,62 @@ export class OAuthService {
     return { credential_id: credential.id, source_type: provider.sourceType, account: secret.account ?? null };
   }
 
+  /**
+   * Asks the provider to invalidate a stored connection so the tokens are useless even if they leaked. Best effort:
+   * Notion has no revoke call, and a provider that is down must not stop the user from disconnecting.
+   * Returns whether the provider confirmed it.
+   */
+  async revoke(sourceType: string, encryptedSecret: string): Promise<boolean> {
+    if (!isOAuthSourceType(sourceType)) return false;
+    let secret: OAuthSecret;
+    try {
+      secret = JSON.parse(this.cipher.decrypt(encryptedSecret)) as OAuthSecret;
+    } catch {
+      return false;
+    }
+    if (secret.oauth !== true) return false;
+    const provider = OAUTH_PROVIDERS[sourceType];
+    const client = clientCredentials(provider, this.config);
+    const init = { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' as const };
+    try {
+      switch (sourceType) {
+        case 'google_drive': {
+          // Revoking the refresh token also invalidates the access tokens issued from it.
+          const res = await fetch('https://oauth2.googleapis.com/revoke', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ token: secret.refresh_token ?? secret.token }).toString(),
+            ...init,
+          });
+          return res.ok;
+        }
+        case 'slack': {
+          const res = await fetch('https://slack.com/api/auth.revoke', { method: 'POST', headers: { Authorization: `Bearer ${secret.token}` }, ...init });
+          return ((await res.json()) as { ok?: unknown }).ok === true;
+        }
+        case 'github': {
+          if (!client) return false;
+          const res = await fetch(`https://api.github.com/applications/${encodeURIComponent(client.clientId)}/grant`, {
+            method: 'DELETE',
+            headers: {
+              Authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString('base64')}`,
+              Accept: 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+              'User-Agent': 'ingest-platform',
+            },
+            body: JSON.stringify({ access_token: secret.token }),
+            ...init,
+          });
+          return res.status === 204;
+        }
+        default:
+          return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
   /** Connections whose flow finished but were never used are removed so tokens do not pile up. */
   private deleteUnused(organizationId: string) {
     return this.prisma.connectorCredential.deleteMany({
