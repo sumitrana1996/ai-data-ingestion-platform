@@ -5,8 +5,8 @@ with Docker Compose: Postgres with pgvector, Redis, SeaweedFS (S3-compatible obj
 the API, the worker, the dashboard, and Caddy for HTTPS. This is for staging and demos. It is **not** production: one
 machine, one disk, no backups, no failover.
 
-What it creates in AWS: one instance, its 20 GB encrypted disk, one security group allowing only ports 80 and 443.
-No IAM roles, no RDS, no load balancer, no NAT gateway, no Elastic IP, no S3 bucket. There is no SSH. No AWS
+What it creates in AWS: one instance, its 20 GB encrypted disk, one security group allowing only ports 80 and 443, and one Elastic IP so the address is permanent.
+No IAM roles, no RDS, no load balancer, no NAT gateway, no S3 bucket. There is no SSH. No AWS
 credentials are placed on the instance; uploads go to SeaweedFS on its disk.
 
 Cost guards: the free tier covers 750 instance-hours a month and 30 GB of disk for the first 12 months of an account.
@@ -38,12 +38,13 @@ python3 deploy/aws-free-tier/provision.py down      # delete instance, disk and 
 
 ## Things to know
 
-- **The public IP changes if the instance is stopped and started** (no Elastic IP, to avoid its charge). The URL changes
-  with it; the instance updates its own settings on boot, but add the new origin in Clerk. A plain reboot keeps the IP.
+- **The address is permanent** (an Elastic IP). It is free only while attached to a running instance; `up` attaches it and `down`
+  releases it. An Elastic IP left unattached, or on a stopped instance, is billed, so do not stop the instance: use `down`.
+  `status` warns if one is unattached. Outside the free tier a public IPv4 address costs a few dollars a month.
 - **Data lives only on the instance's disk.** `down` deletes it. The key that encrypts stored connector credentials is on
   that disk too: lose the instance and saved source credentials are unreadable.
 - **Changing settings** (a new OpenAI or Clerk key): there is no SSH. Run `down` then `up` (data is lost), or stop the
-  instance, edit its user data in the EC2 console, and start it again (data kept, URL changes).
+  instance, edit its user data in the EC2 console, and start it again (data kept, same address; the Elastic IP is billed while the instance is stopped, so start it again soon).
 - **Logs**: EC2 console, the instance, Monitor and troubleshoot, Get system log, shows the first-boot output.
 - The instance metadata service requires tokens with a hop limit of 1, so containers cannot read the settings.
 - Moving to production later means RDS, ElastiCache, S3, a load balancer, an orchestrator and backups; see
