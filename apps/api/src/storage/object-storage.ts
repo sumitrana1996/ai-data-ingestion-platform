@@ -15,12 +15,17 @@ export abstract class ObjectStorage {
 export class S3ObjectStorage extends ObjectStorage {
   private readonly client: S3Client;
   readonly bucket: string;
+  /** SSE-S3 is requested on AWS only. SeaweedFS rejects the header unless it has a key configured, which failed every upload. */
+  private readonly serverSideEncryption: boolean;
 
   constructor(config: AppConfig) {
     super();
     this.bucket = config.S3_BUCKET;
+    this.serverSideEncryption = !config.S3_ENDPOINT;
     this.client = new S3Client({
       region: config.S3_REGION,
+      // Self-hosted S3 (SeaweedFS, MinIO) does not always understand the SDK's default CRC32 trailer checksums.
+      ...(config.S3_ENDPOINT ? { requestChecksumCalculation: 'WHEN_REQUIRED' as const, responseChecksumValidation: 'WHEN_REQUIRED' as const } : {}),
       ...(config.S3_ENDPOINT ? { endpoint: config.S3_ENDPOINT, forcePathStyle: true } : {}),
       ...(config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY
         ? { credentials: { accessKeyId: config.S3_ACCESS_KEY_ID, secretAccessKey: config.S3_SECRET_ACCESS_KEY } }
@@ -30,7 +35,7 @@ export class S3ObjectStorage extends ObjectStorage {
 
   async put(key: string, body: Buffer, contentType?: string): Promise<void> {
     await this.client.send(
-      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, ServerSideEncryption: 'AES256' }),
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, ...(this.serverSideEncryption ? { ServerSideEncryption: 'AES256' as const } : {}) }),
     );
   }
 
