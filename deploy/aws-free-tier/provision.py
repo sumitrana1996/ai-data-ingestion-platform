@@ -2,7 +2,7 @@
 """Creates, inspects or removes the free-tier staging instance. Usage: provision.py up | status | down
 
 Reads from the environment (never printed): AWS_ACCESS_KEY + AWS_SECRET_KEY (or the standard AWS_ACCESS_KEY_ID +
-AWS_SECRET_ACCESS_KEY), OPENAI_KEY (or OPENAI_API_KEY), CLERK_SECRET_KEY. Optional: AWS_REGION (default ap-south-1).
+AWS_SECRET_ACCESS_KEY), OPENAI_KEY (or OPENAI_API_KEY), CLERK_SECRET_KEY. Optional: AWS_REGION (default ap-south-1), and GOOGLE/NOTION/SLACK/GITHUB_OAUTH_CLIENT_ID and _SECRET.
 Creates one t2.micro with a 20 GB disk and one security group (ports 80 and 443 only). Nothing else.
 """
 import os
@@ -69,6 +69,8 @@ def up():
         'GITHUB_REPO': REPO,
         'OPENAI_API_KEY': openai,
         'CLERK_SECRET_KEY': clerk,
+        # Optional OAuth connector credentials; a provider shows Connect only when both of its values are set.
+        **{k: os.environ[k] for k in (f'{n}_OAUTH_CLIENT_{s}' for n in ('GOOGLE', 'NOTION', 'SLACK', 'GITHUB') for s in ('ID', 'SECRET')) if os.environ.get(k)},
     })
     run = ec2.run_instances(
         ImageId=ami, InstanceType=INSTANCE_TYPE, MinCount=1, MaxCount=1, SecurityGroupIds=[sg], UserData=user_data,
