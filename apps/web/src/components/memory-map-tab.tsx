@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { layoutMap, type MapData } from '@/lib/memory-map';
+import { EmptyState, Loading } from './fx';
 
 const COLORS = { fact: 'var(--accent)', document: 'var(--ok)', tag: 'var(--muted)' } as const;
 
@@ -17,7 +18,7 @@ export function MemoryMapTab({ projectId }: { projectId: string }) {
 
   const layout = useMemo(() => (data ? layoutMap(data) : null), [data]);
   if (error) return <p className="bad" role="alert">{error}</p>;
-  if (!data || !layout) return <p className="muted">Loading…</p>;
+  if (!data || !layout) return <Loading />;
   const related = new Set<string>();
   if (selected) {
     related.add(selected);
@@ -40,7 +41,7 @@ export function MemoryMapTab({ projectId }: { projectId: string }) {
         {data.documents_without_facts > 0 && <span className="pill warn">{data.documents_without_facts} documents have no fact yet</span>}
       </p>
       {data.nodes.length === 0 ? (
-        <p className="muted">Nothing to draw yet. Facts appear here once agents save them.</p>
+        <EmptyState title="Nothing to draw yet">Facts appear here once agents save them.</EmptyState>
       ) : (
         <div style={{ overflow: 'auto', maxHeight: 640, border: '1px solid var(--line)', borderRadius: 8 }}>
           <svg width={layout.width} height={layout.height} role="img" aria-label="Map of facts, tags and documents">

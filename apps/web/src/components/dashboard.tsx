@@ -20,6 +20,8 @@ import { ConnectTab } from './connect-tab';
 import { ImportTab } from './import-tab';
 import { MemoryMapTab } from './memory-map-tab';
 import { MemoryTab } from './memory-tab';
+import { Loading, PageFade } from './fx';
+import GradientText from './react-bits/GradientText';
 
 export interface Project {
   id: string;
@@ -87,7 +89,7 @@ export function Dashboard() {
   );
 
   if (error) return <div className="center"><p className="bad">{error}</p></div>;
-  if (!projects) return <div className="center"><p className="muted">Loading…</p></div>;
+  if (!projects) return <div className="center"><Loading /></div>;
   if (projects.length === 0) {
     return (
       <div className="center">
@@ -119,7 +121,7 @@ export function Dashboard() {
   return (
     <div className="app">
       <aside className="side" aria-label="Main navigation">
-        <div className="brand"><span className="logo" aria-hidden="true">≡</span><span className="lbl">Data Ingestion</span></div>
+        <div className="brand"><span className="logo" aria-hidden="true">≡</span><span className="lbl"><GradientText colors={['#2563eb', '#7c5cff', '#2563eb']} animationSpeed={10}>Data Ingestion</GradientText></span></div>
         <div className="proj">
           <label htmlFor="project">Project</label>
           <select id="project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -157,6 +159,7 @@ export function Dashboard() {
           {accountControls}
         </header>
         <main className="content">
+          <PageFade key={`${current}:${projectId}`}>
           {current === 'overview' && <OverviewTab key={projectId} projectId={projectId} me={me} onOpen={setTab} />}
           {current === 'sources' && <SourcesTab key={projectId} projectId={projectId} me={me} />}
           {current === 'connections' && <ConnectionsTab key={projectId} projectId={projectId} me={me} onOpen={setTab} />}
@@ -183,6 +186,7 @@ export function Dashboard() {
             />
           )}
           {current === 'usage' && <UsageTab key={projectId} projectId={projectId} />}
+          </PageFade>
         </main>
       </div>
     </div>
