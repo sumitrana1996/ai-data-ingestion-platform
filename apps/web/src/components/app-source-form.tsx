@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, post } from '@/lib/api';
 import { APP_SOURCES, OAUTH_TYPES, buildAppSource, buildOAuthSource, isReady, isReadyOAuth, oauthFields } from '@/lib/app-sources';
 import { saveIntent, takePending, type PendingConnection } from '@/lib/oauth';
@@ -16,6 +16,7 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
   const [connection, setConnection] = useState<PendingConnection | null>(null);
   const [manual, setManual] = useState(false);
   const [error, setError] = useState('');
+  const autoStarted = useRef(false);
   const app = APP_SOURCES.find((a) => a.type === typeKey)!;
   const canConnect = providers.some((p) => p.source_type === typeKey) && (OAUTH_TYPES as readonly string[]).includes(typeKey);
   const connected = connection?.source_type === typeKey ? connection : null;
@@ -28,6 +29,25 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
       setTypeKey(pending.source_type);
     }
   }, []);
+
+  // Right after Connect nothing else needs typing: create the source (named after the account) and let it sync.
+  useEffect(() => {
+    if (!connection || autoStarted.current) return;
+    const target = APP_SOURCES.find((a) => a.type === connection.source_type);
+    if (!target || !oauthFields(target).every((f) => f.optional)) return;
+    autoStarted.current = true;
+    const label = `${target.label}${connection.account ? ` (${connection.account})` : ''}`;
+    void run(async () => {
+      try {
+        await post('/v1/sources', buildOAuthSource(target, projectId, label, {}, connection.credential_id));
+        setConnection(null);
+      } catch (e) {
+        autoStarted.current = false;
+        setError((e as Error).message);
+        throw e;
+      }
+    });
+  }, [connection, projectId, run]);
 
   async function startConnect() {
     setError('');
@@ -42,11 +62,13 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
 
   const useConnect = canConnect && !manual;
   const fields = connected ? oauthFields(app) : useConnect ? [] : app.fields;
-  const ready = name.trim() !== '' && (connected ? isReadyOAuth(app, values) : isReady(app, values));
+  const shownName = name || (connected ? `${app.label}${connected.account ? ` (${connected.account})` : ''}` : '');
+  const ready = shownName.trim() !== '' && (connected ? isReadyOAuth(app, values) : isReady(app, values));
 
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Connect an app</h3>
+      {connected && <p className="ok" role="status">Connected. Adding your {app.label} source and starting the first sync…</p>}
       <p className="muted">{connected || useConnect ? `Sign in with your own ${app.label} account. No keys to copy; access is read-only where the provider allows it.` : app.help}</p>
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="row">
@@ -63,7 +85,7 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
         ) : (
           <>
             {connected && <span className="badge ok">Connected{connected.account ? ` as ${connected.account}` : ''}</span>}
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Source name" aria-label="App source name" />
+            <input value={shownName} onChange={(e) => setName(e.target.value)} placeholder="Source name" aria-label="App source name" />
             {fields.map((f) =>
               f.multiline ? (
                 <textarea
@@ -94,7 +116,7 @@ export function AppSourceForm({ projectId, busy, run, initialType }: { projectId
               disabled={busy || !ready}
               onClick={() =>
                 void run(async () => {
-                  const body = connected ? buildOAuthSource(app, projectId, name, values, connected.credential_id) : buildAppSource(app, projectId, name, values);
+                  const body = connected ? buildOAuthSource(app, projectId, shownName, values, connected.credential_id) : buildAppSource(app, projectId, name, values);
                   await post('/v1/sources', body);
                   setName('');
                   setValues({});

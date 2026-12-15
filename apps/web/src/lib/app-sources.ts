@@ -57,7 +57,7 @@ export const APP_SOURCES: AppSource[] = [
     build: (v) => {
       const key = parseServiceAccount(v.key ?? '');
       return {
-        config: { folder_id: driveFolderId(v.folder ?? '') },
+        config: { folder_id: driveFolderId(v.folder ?? '') || 'root' },
         credential: { client_email: key?.client_email ?? '', private_key: key?.private_key ?? '' },
       };
     },
@@ -101,8 +101,10 @@ export const APP_SOURCES: AppSource[] = [
     },
     build: (v) => {
       const api = (v.api_url ?? '').trim();
+      const repos = splitList(v.repos);
       return {
-        config: { repos: splitList(v.repos), ...(api ? { api_url: api } : {}) },
+        // No names typed (only possible after Connect): index every repository the account can read.
+        config: { repos, ...(repos.length ? {} : { all_repos: true }), ...(api ? { api_url: api } : {}) },
         credential: { token: (v.token ?? '').trim() },
       };
     },
@@ -115,8 +117,10 @@ export function splitList(text: string | undefined): string[] {
 
 export function driveFolderId(input: string): string {
   const text = input.trim();
-  const match = /\/folders\/([A-Za-z0-9_-]+)/.exec(text);
-  return match?.[1] ?? text;
+  const match = /\/folders\/([A-Za-z0-9_-]+)/.exec(text) ?? /[?&]id=([A-Za-z0-9_-]+)/.exec(text);
+  if (match) return match[1]!;
+  // Any other Drive address (home, My Drive, shared with me) means the whole drive.
+  return /^https?:\/\/(drive|docs)\.google\.com\//i.test(text) ? 'root' : text;
 }
 
 export function parseServiceAccount(text: string): { client_email: string; private_key: string } | null {
@@ -145,7 +149,8 @@ export const OAUTH_TYPES = ['google_drive', 'notion', 'slack', 'github'] as cons
 
 /** Fields to ask for after the account is connected: everything except the secrets the provider hands over itself. */
 export function oauthFields(app: AppSource): AppField[] {
-  return app.fields.filter((f) => !f.secret);
+  // After Connect the account itself can be searched, so the folder (Drive) and repositories (GitHub) may be left empty.
+  return app.fields.filter((f) => !f.secret).map((f) => (['folder', 'repos'].includes(f.key) && ['google_drive', 'github'].includes(app.type) ? { ...f, optional: true } : f));
 }
 
 export function isReadyOAuth(app: AppSource, values: Record<string, string>): boolean {

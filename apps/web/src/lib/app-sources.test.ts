@@ -36,6 +36,13 @@ describe('app sources', () => {
     expect(isReady(byType('google_drive'), { ...values, key: 'not json' })).toBe(false);
     expect(byType('google_drive').check?.({ ...values, key: '{"a":1}' })).toMatch(/service account/);
   });
+  it('treats Drive home links as the whole drive and reads ids from ?id= links', () => {
+    expect(driveFolderId('https://drive.google.com/drive/home')).toBe('root');
+    expect(driveFolderId('https://drive.google.com/drive/u/0/my-drive')).toBe('root');
+    expect(driveFolderId('https://drive.google.com/open?id=AbC_123')).toBe('AbC_123');
+    expect(driveFolderId('')).toBe('');
+  });
+
   it('parses folder ids and key files defensively', () => {
     expect(driveFolderId(' 1AbCdEf ')).toBe('1AbCdEf');
     expect(driveFolderId('https://drive.google.com/drive/u/0/folders/XYZ_123')).toBe('XYZ_123');
@@ -90,7 +97,7 @@ describe('connected accounts', () => {
   });
   it('is ready without a token once the other required fields are filled', () => {
     expect(isReadyOAuth(byType('notion'), {})).toBe(true);
-    expect(isReadyOAuth(byType('github'), {})).toBe(false);
+    expect(isReadyOAuth(byType('github'), {})).toBe(true);
     expect(isReadyOAuth(byType('github'), { repos: 'acme/docs' })).toBe(true);
     expect(isReadyOAuth(byType('github'), { repos: 'nope' })).toBe(false);
     expect(isReadyOAuth(byType('google_drive'), { folder: 'https://drive.google.com/drive/folders/abc123' })).toBe(true);
@@ -104,5 +111,14 @@ describe('connected accounts', () => {
       oauth_credential_id: 'cred-1',
       schedule_minutes: 1440,
     });
+  });
+
+  it('lets a connected Drive or GitHub account omit the folder or repositories', () => {
+    const drive = APP_SOURCES.find((a) => a.type === 'google_drive')!;
+    const github = APP_SOURCES.find((a) => a.type === 'github')!;
+    expect(isReadyOAuth(drive, {})).toBe(true);
+    expect(isReadyOAuth(github, {})).toBe(true);
+    expect(buildOAuthSource(drive, 'p1', 'D', {}, 'c1').config).toEqual({ folder_id: 'root' });
+    expect(buildOAuthSource(github, 'p1', 'G', {}, 'c1').config).toEqual({ repos: [], all_repos: true });
   });
 });

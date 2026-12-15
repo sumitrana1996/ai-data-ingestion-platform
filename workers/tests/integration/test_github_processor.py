@@ -333,3 +333,10 @@ def test_connection_test_checks_each_repo_without_indexing(env: Env) -> None:
     assert env.titles() == {}
     with pytest.raises(ConfigError):
         env.processor.test(env.job(config={"repos": ["acme/missing"]}))
+
+
+def test_all_repos_config_is_accepted_without_names() -> None:
+    from ingest_worker.github_processor import parse_config
+
+    _, repos, _, _ = parse_config({"repos": [], "all_repos": True}, allow_insecure=False)
+    assert repos == []

@@ -51,7 +51,9 @@ _SKIPPED_DIRS = ("node_modules/", "vendor/", "dist/", "build/", ".git/", "third_
 
 def parse_config(raw: dict[str, Any], *, allow_insecure: bool) -> tuple[str, list[str], tuple[str, ...], int]:
     repos = raw.get("repos")
-    if (
+    if raw.get("all_repos") is True and not repos:
+        repos = []  # resolved at run time from the connected account
+    elif (
         not isinstance(repos, list)
         or not repos
         or len(repos) > MAX_REPOS
@@ -99,12 +101,15 @@ class GithubProcessor(RowSyncBase):
         scope = Scope(job.organization_id, job.project_id, job.source_id)
         counters: Counters = {"discovered": 0, "skipped": 0, "indexed": 0, "deleted": 0, "failed": 0, "chunks": 0}
         token = self._token(job)
+        all_repos = (job.source_config or {}).get("all_repos") is True and not repos
         seen: set[str] = set()
 
         with (
             self.pool.connection() as conn,
             build_client(allow_private=self.allow_private_hosts, headers=self._headers(token), auth=None) as client,
         ):
+            if all_repos:
+                repos = self._account_repos(client, api)
             indexer = Indexer(conn)
             known = indexer.known_versions(scope)
             report("EXTRACTING", counters)
@@ -127,6 +132,8 @@ class GithubProcessor(RowSyncBase):
         api, repos, _, _ = parse_config(job.source_config or {}, allow_insecure=self.allow_private_hosts)
         token = self._token(job)
         with build_client(allow_private=self.allow_private_hosts, headers=self._headers(token), auth=None) as client:
+            if (job.source_config or {}).get("all_repos") is True and not repos:
+                repos = self._account_repos(client, api)
             for repo in repos:
                 self._get(client, f"{api}/repos/{repo}", {})
         return {"ok": 1, "repos_checked": len(repos)}
@@ -243,6 +250,19 @@ class GithubProcessor(RowSyncBase):
                 return
 
     # -- helpers --------------------------------------------------------------------------------------------
+
+    def _account_repos(self, client: httpx.Client, api: str) -> list[str]:
+        """The repositories the connected account can read, most recently pushed first (no names were typed in)."""
+        found = self._get_list(
+            client,
+            f"{api}/user/repos",
+            {"per_page": str(MAX_REPOS), "sort": "pushed", "affiliation": "owner,collaborator,organization_member"},
+        )
+        names = [r["full_name"] for r in found if isinstance(r.get("full_name"), str) and not r.get("archived")]
+        names = [n for n in names if _REPO.match(n)][:MAX_REPOS]
+        if not names:
+            raise ConfigError("This GitHub account has no repositories to index", code="no_repos")
+        return names
 
     def _token(self, job: ClaimedJob) -> str:
         secret = self.load_credential(job, required=True)
