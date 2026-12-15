@@ -1,9 +1,11 @@
 import { OrganizationSwitcher, UserButton } from '@clerk/nextjs';
 import { auth } from '@clerk/nextjs/server';
 import { Dashboard } from '@/components/dashboard';
+import { Landing } from '@/components/landing';
 
 export default async function Home() {
-  const { orgId } = await auth();
+  const { userId, orgId } = await auth();
+  if (!userId) return <Landing />;
   if (orgId) return <Dashboard />;
   return (
     <div className="center">

@@ -22,6 +22,7 @@ import { MemoryMapTab } from './memory-map-tab';
 import { MemoryTab } from './memory-tab';
 import { Loading, PageFade } from './fx';
 import GradientText from './react-bits/GradientText';
+import { PRODUCT_NAME } from '@/lib/brand';
 
 const FIRST_RUN_GOALS: { tab: Tab; title: string; hint: string }[] = [
   { tab: 'sources', title: 'Ask questions about my documents', hint: 'Add a file or app, then get cited answers.' },
@@ -154,7 +155,7 @@ export function Dashboard() {
   return (
     <div className="app">
       <aside className="side" aria-label="Main navigation">
-        <div className="brand"><span className="logo" aria-hidden="true">≡</span><span className="lbl"><GradientText colors={['#2563eb', '#7c5cff', '#2563eb']} animationSpeed={10}>Data Ingestion</GradientText></span></div>
+        <div className="brand"><span className="logo" aria-hidden="true">≡</span><span className="lbl"><GradientText colors={['#2563eb', '#7c5cff', '#2563eb']} animationSpeed={10}>{PRODUCT_NAME}</GradientText></span></div>
         <div className="proj">
           <label htmlFor="project">Project</label>
           <select id="project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
