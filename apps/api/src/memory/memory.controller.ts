@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { sourceWhere, viewerOf } from '../sources/source-access.js';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { generateApiKey } from '../api-keys/api-key-secret.js';
@@ -86,7 +87,7 @@ export class MemoryController {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: q.limit + 1,
       ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
-      include: { links: { include: { document: { select: { id: true, title: true } } } } },
+      include: { links: { where: { document: { source: sourceWhere(viewerOf(principal)) } }, include: { document: { select: { id: true, title: true } } } } },
     });
     const page = rows.slice(0, q.limit);
     return {
@@ -132,7 +133,7 @@ export class MemoryController {
   @RequireScope('memory:read')
   async map(@CurrentPrincipal() principal: Principal, @Param('projectId') projectId: string) {
     const c = await this.ctx(principal, projectId);
-    return this.ops.map(c.organizationId, c.projectId);
+    return this.ops.map(c.organizationId, c.projectId, viewerOf(principal));
   }
 
   @Get('health')

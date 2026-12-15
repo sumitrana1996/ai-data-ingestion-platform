@@ -13,6 +13,7 @@ import { ProjectAccess } from '../projects/project-access.service.js';
 import { SearchService } from './search.service.js';
 import { Inject } from '@nestjs/common';
 import { CHAT_PROVIDER, type ChatProvider } from '../memory/chat-provider.js';
+import { viewerOf } from '../sources/source-access.js';
 import { ANSWER_SYSTEM, buildAnswerPrompt, citedNumbers } from './answer.js';
 
 const body = z.object({
@@ -56,6 +57,7 @@ export class SearchController {
       projectId: project.id,
       query: input.query,
       topK: input.top_k,
+      viewer: viewerOf(principal),
       sourceIds: input.filters?.source_ids,
       sourceTypes: input.filters?.source_types?.map((t) => ({ upload: 'UPLOAD', s3: 'S3', postgres: 'POSTGRES', rest: 'REST', mysql: 'MYSQL', notion: 'NOTION', confluence: 'CONFLUENCE', google_drive: 'GOOGLE_DRIVE', slack: 'SLACK', github: 'GITHUB' } as const)[t]),
     });
@@ -83,7 +85,7 @@ export class SearchController {
     const input = parse(chatBody, raw);
     const project = await this.access.resolve(principal, input.project_id);
     await this.quotas.assert(project.organizationId, 'searches_per_month');
-    const hits = await this.search.search({ organizationId: project.organizationId, projectId: project.id, query: input.query, topK: 6 });
+    const hits = await this.search.search({ organizationId: project.organizationId, projectId: project.id, query: input.query, topK: 6, viewer: viewerOf(principal) });
     let answer: string | null = null;
     if (this.chat && hits.length > 0) {
       try {

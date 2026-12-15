@@ -49,6 +49,15 @@ enum SourceType {
   @@map("source_type")
 }
 
+/// Who can retrieve a source's content. PROJECT: everyone in the project. RESTRICTED: organization owners and
+/// admins, plus the members listed in source_members. API keys only ever see PROJECT sources.
+enum SourceVisibility {
+  PROJECT
+  RESTRICTED
+
+  @@map("source_visibility")
+}
+
 enum SourceStatus {
   ACTIVE
   PAUSED
@@ -120,7 +129,8 @@ model User {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships Membership[]
+  memberships   Membership[]
+  sourceMembers SourceMember[]
 
   @@map("users")
 }
@@ -205,6 +215,7 @@ model DataSource {
   config         Json         @default("{}")
   credentialId   String?      @map("credential_id") @db.Uuid
   status         SourceStatus @default(ACTIVE)
+  visibility     SourceVisibility @default(PROJECT)
   statusReason   String?      @map("status_reason")
   /// Connector version the source was created with. Configuration meaning is tied to it.
   connectorVersion String     @default("1.0.0") @map("connector_version")
@@ -216,9 +227,27 @@ model DataSource {
   pipelines  Pipeline[]
   syncStates SourceSyncState[]
   documents  Document[]
+  members    SourceMember[]
 
   @@index([organizationId, projectId])
   @@map("data_sources")
+}
+
+/// A member allowed to retrieve a RESTRICTED source. Owners and admins do not need a row.
+model SourceMember {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  sourceId       String   @map("source_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  source DataSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, userId])
+  @@index([userId])
+  @@index([organizationId])
+  @@map("source_members")
 }
 
 model Pipeline {

@@ -9,6 +9,7 @@ import { parse } from '../common/validation.js';
 import type { Document } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
+import { sourceWhere, viewerOf } from '../sources/source-access.js';
 import { ObjectStorage } from '../storage/object-storage.js';
 
 const listQuery = z.object({
@@ -52,6 +53,7 @@ export class DocumentsController {
       where: {
         ...this.access.scope(principal),
         status: q.status,
+        source: sourceWhere(viewerOf(principal)),
         ...(q.project_id ? { projectId: q.project_id } : {}),
         ...(q.source_id ? { sourceId: q.source_id } : {}),
       },
@@ -71,7 +73,7 @@ export class DocumentsController {
   @RequireScope('documents:write')
   async remove(@CurrentPrincipal() principal: Principal, @Param('documentId') documentId: string) {
     const doc = await this.prisma.document.findFirst({
-      where: { id: parse(uuid, documentId), ...this.access.scope(principal) },
+      where: { id: parse(uuid, documentId), ...this.access.scope(principal), source: sourceWhere(viewerOf(principal)) },
       include: { source: true },
     });
     if (!doc) throw ApiError.notFound('Document');

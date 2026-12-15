@@ -9,6 +9,7 @@ import { MemoryOpsService } from '../memory/memory-ops.service.js';
 import { MemoryService } from '../memory/memory.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QuotaService } from '../quotas/quota.service.js';
+import { PUBLIC_VIEWER, sourceWhere } from '../sources/source-access.js';
 import { SearchService } from '../search/search.service.js';
 import { RPC, type JsonRpcRequest, rpcError, rpcResult } from './jsonrpc.js';
 
@@ -278,6 +279,7 @@ export class McpService {
       projectId: scope.projectId,
       query: args.query,
       topK: args.top_k,
+      viewer: PUBLIC_VIEWER,
       ...(sourceId ? { sourceIds: [sourceId] } : {}),
     });
     await this.prisma.usageRecord.create({
@@ -299,6 +301,7 @@ export class McpService {
         organizationId: scope.organizationId,
         projectId: scope.projectId,
         status: 'ACTIVE',
+        source: sourceWhere(PUBLIC_VIEWER),
         ...(scope.sourceId ? { sourceId: scope.sourceId } : {}),
       },
     });
@@ -330,6 +333,7 @@ export class McpService {
         organizationId: scope.organizationId,
         projectId: scope.projectId,
         status: 'ACTIVE',
+        source: sourceWhere(PUBLIC_VIEWER),
         ...(sourceId ? { sourceId } : {}),
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -352,7 +356,7 @@ export class McpService {
 
   private async runListSources(scope: McpScope) {
     const sources = await this.prisma.dataSource.findMany({
-      where: { organizationId: scope.organizationId, projectId: scope.projectId },
+      where: { organizationId: scope.organizationId, projectId: scope.projectId, ...sourceWhere(PUBLIC_VIEWER) },
       orderBy: { createdAt: 'asc' },
     });
     return {

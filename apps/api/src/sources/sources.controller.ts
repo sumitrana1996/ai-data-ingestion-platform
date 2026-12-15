@@ -1,10 +1,10 @@
 import { QuotaService } from '../quotas/quota.service.js';
-import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Logger, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Logger, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
-import { CurrentPrincipal, RequireScope } from '../auth/decorators.js';
+import { CurrentPrincipal, RequireScope, UserOnly } from '../auth/decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { ApiError } from '../common/errors.js';
 import { uuid } from '../common/ids.js';
@@ -17,6 +17,7 @@ import { ACTIVE_STATUSES, JobsService, toJobJson } from '../jobs/jobs.service.js
 import { OAuthService } from '../oauth/oauth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ProjectAccess } from '../projects/project-access.service.js';
+import { sourceWhere, viewerOf } from './source-access.js';
 
 const fieldPath = /^[A-Za-z0-9_.\-[\]$]*$/;
 const headerToken = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
@@ -259,6 +260,14 @@ const updateBody = z
   .partial()
   .refine((v) => Object.values(v).some((x) => x !== undefined), 'Send at least one field to change');
 
+const accessBody = z
+  .object({
+    visibility: z.enum(['project', 'restricted']),
+    /** Members who may retrieve a restricted source, besides owners and admins. Ignored for "project". */
+    member_ids: z.array(uuid).max(500).default([]),
+  })
+  .strict();
+
 type SourceWithPipeline = DataSource & { pipelines: Pipeline[]; credential?: ConnectorCredential | null };
 
 /** How the source signs in, for the Connections tab. Reads the account label from the encrypted secret; never returns tokens. */
@@ -291,6 +300,7 @@ function toSourceJson(s: SourceWithPipeline, cipher: CredentialsCipher, redact =
     has_credential: s.credentialId !== null,
     connection: redact ? null : connectionOf(s, cipher),
     status: s.status,
+    visibility: s.visibility.toLowerCase(),
     status_reason: s.statusReason,
     pipeline: pipeline
       ? { id: pipeline.id, schedule_minutes: pipeline.scheduleMinutes, next_run_at: pipeline.nextRunAt?.toISOString() ?? null }
@@ -379,7 +389,7 @@ export class SourcesController {
   @RequireScope('sources:read')
   async list(@CurrentPrincipal() principal: Principal, @Query() query: unknown) {
     const { project_id } = parse(listQuery, query);
-    const where = { ...this.access.scope(principal), ...(project_id ? { projectId: project_id } : {}) };
+    const where = { ...this.access.scope(principal), ...sourceWhere(viewerOf(principal)), ...(project_id ? { projectId: project_id } : {}) };
     if (principal.kind === 'api_key' && project_id && project_id !== principal.projectId) return { data: [] };
     const sources = await this.prisma.dataSource.findMany({
       where,
@@ -394,6 +404,47 @@ export class SourcesController {
   @RequireScope('sources:read')
   async get(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string) {
     return toSourceJson(await this.load(principal, sourceId), this.cipher, readOnlyView(principal));
+  }
+
+  /** Who can retrieve this source: everyone in the project, or only the listed members (owners and admins always can). */
+  @Get(':sourceId/access')
+  @UserOnly()
+  @RequireScope('sources:write')
+  async getAccess(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string) {
+    const source = await this.load(principal, sourceId);
+    return this.accessJson(source.id, source.visibility, source.organizationId);
+  }
+
+  /** Replaces the access setting. Switching back to "project" keeps no member list. */
+  @Put(':sourceId/access')
+  @UserOnly()
+  @RequireScope('sources:write')
+  async setAccess(@CurrentPrincipal() principal: Principal, @Param('sourceId') sourceId: string, @Body() body: unknown) {
+    const input = parse(accessBody, body);
+    const source = await this.load(principal, sourceId);
+    const memberIds = input.visibility === 'restricted' ? [...new Set(input.member_ids)] : [];
+    if (memberIds.length) {
+      const known = await this.prisma.membership.findMany({
+        where: { organizationId: source.organizationId, userId: { in: memberIds } },
+        select: { userId: true },
+      });
+      const found = new Set(known.map((m) => m.userId));
+      const unknown = memberIds.filter((id) => !found.has(id));
+      if (unknown.length) throw ApiError.badRequest(`Not members of this organization: ${unknown.join(', ')}`);
+    }
+    const visibility = input.visibility === 'restricted' ? 'RESTRICTED' : 'PROJECT';
+    await this.prisma.$transaction(async (tx) => {
+      await tx.dataSource.update({ where: { id: source.id }, data: { visibility } });
+      await tx.sourceMember.deleteMany({ where: { sourceId: source.id, userId: { notIn: memberIds } } });
+      if (memberIds.length) {
+        await tx.sourceMember.createMany({
+          data: memberIds.map((userId) => ({ organizationId: source.organizationId, sourceId: source.id, userId })),
+          skipDuplicates: true,
+        });
+      }
+      await this.audit.record(principal, 'source.access.update', `source:${source.id}`, { visibility, member_count: memberIds.length }, tx);
+    });
+    return this.accessJson(source.id, visibility, source.organizationId);
   }
 
   /** Starts a sync now. Send an Idempotency-Key header to make retries safe. */
@@ -599,9 +650,27 @@ export class SourcesController {
     return found;
   }
 
+  private async accessJson(sourceId: string, visibility: 'PROJECT' | 'RESTRICTED', organizationId: string) {
+    const rows = await this.prisma.sourceMember.findMany({
+      where: { sourceId },
+      include: { user: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const roles = await this.prisma.membership.findMany({
+      where: { organizationId, userId: { in: rows.map((r) => r.userId) } },
+      select: { userId: true, role: true },
+    });
+    const roleOf = new Map(roles.map((r) => [r.userId, r.role.toLowerCase()]));
+    return {
+      source_id: sourceId,
+      visibility: visibility.toLowerCase(),
+      members: rows.map((r) => ({ user_id: r.userId, email: r.user.email, name: r.user.name, role: roleOf.get(r.userId) ?? null })),
+    };
+  }
+
   private async load(principal: Principal, sourceId: string): Promise<SourceWithPipeline> {
     const source = await this.prisma.dataSource.findFirst({
-      where: { id: parse(uuid, sourceId), ...this.access.scope(principal) },
+      where: { id: parse(uuid, sourceId), ...this.access.scope(principal), ...sourceWhere(viewerOf(principal)) },
       include: { pipelines: true, credential: true },
     });
     if (!source) throw ApiError.notFound('Source');
