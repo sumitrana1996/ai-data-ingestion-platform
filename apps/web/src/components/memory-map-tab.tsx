@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import type { MapData } from '@/lib/memory-map';
 import { MemoryOrbits } from './memory-orbits';
-import { EmptyState, Loading } from './fx';
+import { EmptyState, PageLoader } from './fx';
 
 export function MemoryMapTab({ projectId }: { projectId: string }) {
   const [data, setData] = useState<MapData | null>(null);
@@ -15,7 +15,7 @@ export function MemoryMapTab({ projectId }: { projectId: string }) {
   }, [projectId]);
 
   if (error) return <p className="bad" role="alert">{error}</p>;
-  if (!data) return <Loading />;
+  if (!data) return <PageLoader />;
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Memory map</h3>

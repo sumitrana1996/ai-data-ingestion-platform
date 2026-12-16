@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/api';
 import { type Me, can } from '@/lib/permissions';
-import { Loading } from './fx';
+import { PageLoader } from './fx';
 
 interface Health {
   status: 'ok' | 'attention';
@@ -70,7 +70,7 @@ export function BrainTab({ projectId, me }: { projectId: string; me: Me | null }
   }
 
   if (error && !health) return <p className="bad" role="alert">{error}</p>;
-  if (!health) return <Loading />;
+  if (!health) return <PageLoader />;
   return (
     <>
       {error && <p className="bad" role="alert">{error}</p>}
