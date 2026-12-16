@@ -17,6 +17,36 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
   );
 }
 
+/** Full-page loader: the app mark inside a spinning ring. Use for first load and tab or route changes. */
+export function PageLoader({ label = 'Loading…' }: { label?: string }) {
+  return (
+    <div className="pageload" role="status" aria-live="polite">
+      <span className="pageload-ring" aria-hidden="true">
+        <i />
+        <span className="logo">≡</span>
+      </span>
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
+/** Section loader: placeholder rows that match a list or table while its data loads. */
+export function SkeletonRows({ rows = 4, label = 'Loading…' }: { rows?: number; label?: string }) {
+  return (
+    <div className="skel" role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <div className="skel-row" key={i} aria-hidden="true">
+          <span className="skel-bone skel-dot" />
+          <span className="skel-bone" />
+          <span className="skel-bone" />
+          <span className="skel-bone" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** A card whose edge catches a spotlight that follows the pointer. Looks like `.card` at rest. */
 export function SpotCard({ children, className = '', ...rest }: { children: ReactNode; className?: string } & React.HTMLAttributes<HTMLDivElement>) {
   return (

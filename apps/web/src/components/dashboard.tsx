@@ -20,7 +20,7 @@ import { ConnectTab } from './connect-tab';
 import { ImportTab } from './import-tab';
 import { MemoryMapTab } from './memory-map-tab';
 import { MemoryTab } from './memory-tab';
-import { Loading, PageFade } from './fx';
+import { PageFade, PageLoader } from './fx';
 import GradientText from './react-bits/GradientText';
 import { PRODUCT_NAME } from '@/lib/brand';
 
@@ -108,7 +108,7 @@ export function Dashboard() {
   );
 
   if (error) return <div className="center"><p className="bad">{error}</p></div>;
-  if (!projects) return <div className="center"><Loading /></div>;
+  if (!projects) return <div className="center"><PageLoader /></div>;
   if (projects.length === 0) {
     return (
       <div className="center">

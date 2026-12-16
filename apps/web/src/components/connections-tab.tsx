@@ -13,7 +13,7 @@ import { AppSourceForm } from './app-source-form';
 import { RestSourceForm } from './rest-source-form';
 import { S3SourceForm } from './s3-source-form';
 import { RemoveConnector } from './remove-connector';
-import { EmptyState, Loading, Num, SpotCard } from './fx';
+import { EmptyState, PageLoader, Num, SpotCard } from './fx';
 
 type View = 'accounts' | 'add' | 'manual';
 type Run = (fn: () => Promise<unknown>) => Promise<void>;
@@ -83,7 +83,7 @@ export function ConnectionsTab({ projectId, me, onOpen }: { projectId: string; m
     window.location.assign(authorize_url);
   }
 
-  if (!sources) return <Loading />;
+  if (!sources) return <PageLoader />;
   const counts = healthCounts(sources, active);
   const needReconnect = sources.filter((s) => healthOf(s, active) === 'reconnect');
   const manual = sources.filter(isManual);

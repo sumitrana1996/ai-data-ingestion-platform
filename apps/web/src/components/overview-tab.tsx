@@ -7,7 +7,7 @@ import { describeJob } from '@/lib/source-management';
 import { freshnessLabel, jobTone, lastSyncedAt, sourceHealth, statusLabel, timeAgo } from '@/lib/overview';
 import { QUOTA_LABELS, QUOTA_ORDER, describeLine, levelOf, percentUsed, type Quotas } from '@/lib/usage';
 import type { Tab } from '@/lib/permissions';
-import { EmptyState, Loading, Num, SpotCard } from './fx';
+import { EmptyState, PageLoader, SkeletonRows, Num, SpotCard } from './fx';
 
 interface Source {
   id: string;
@@ -77,7 +77,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
   }, [projectId, canUsage, canAudit, canMembers]);
 
   if (error) return <p className="bad" role="alert">{error}</p>;
-  if (!sources) return <Loading />;
+  if (!sources) return <PageLoader />;
 
   const real = jobs.filter((j) => j.trigger !== 'TEST');
   const health = sourceHealth(sources, real);
@@ -168,7 +168,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
           {!canUsage ? (
             <p className="muted" style={{ margin: 0 }}>Limits are visible to people with usage access.</p>
           ) : !quotas ? (
-            <Loading />
+            <SkeletonRows rows={3} />
           ) : (
             QUOTA_ORDER.map((kind) => {
               const line = quotas[kind];
@@ -223,7 +223,7 @@ export function OverviewTab({ projectId, me, onOpen }: { projectId: string; me: 
           {!canAudit ? (
             <p className="muted" style={{ margin: 0 }}>The activity log is visible to admins.</p>
           ) : audit === null ? (
-            <Loading />
+            <SkeletonRows rows={3} />
           ) : audit.length === 0 ? (
             <EmptyState title="No activity yet">Changes to sources, keys and members appear here.</EmptyState>
           ) : (

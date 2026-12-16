@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { Loading } from './fx';
+import { PageLoader } from './fx';
 import {
   QUOTA_LABELS,
   QUOTA_ORDER,
@@ -42,7 +42,7 @@ export function UsageTab({ projectId }: { projectId: string }) {
   }, [refresh]);
 
   if (error) return <p className="bad">{error}</p>;
-  if (!quotas || !usage) return <Loading />;
+  if (!quotas || !usage) return <PageLoader />;
   const alerts = warnings(quotas);
 
   return (
